@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "embedding_control"
+version = "0.4.0"
+description = "Typed actuators, sensor signals and offline STS3215 experiments"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+serial = ["pyserial==3.5"]
+dev = ["mypy>=1.14", "ruff>=0.9", "wheel", "setuptools>=77", "wasmtime>=30"]
+
+[tool.setuptools]
+packages = ["CoreService", "microban_control", "microban_signals", "objects", "utilities"]
+package-dir = {"" = "Libraries", "CoreService" = "CoreService"}
+
+[tool.setuptools.package-data]
+"*" = ["py.typed"]
+"microban_control" = ["report.html"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+mypy_path = "Libraries"
+files = ["CoreService", "Workspace", "Libraries", "main.py", "practice.py", "my_loop.py", "tests", "tools"]
+cache_dir = ".local/mypy"
+
+[tool.pyright]
+typeCheckingMode = "strict"
+extraPaths = ["Libraries"]
+pythonVersion = "3.10"
+include = ["CoreService", "Workspace", "Libraries", "main.py", "practice.py", "my_loop.py", "tests", "tools"]
+exclude = [".local", ".venv", "build", "dist", "runs", "**/__pycache__"]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = [".local", "runs"]
+
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I","UP","B"]

@@ -1,0 +1,59 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv",
+  "python.testing.unittestEnabled": true,
+  "python.testing.pytestEnabled": false,
+  "python.testing.unittestArgs": [
+    "-v",
+    "-s",
+    "tests"
+  ],
+  "python.analysis.typeCheckingMode": "strict",
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}/Libraries"
+  ],
+  "python.analysis.exclude": [
+    "**/.local",
+    "**/.venv",
+    "**/build",
+    "**/dist",
+    "**/runs"
+  ],
+  "explorer.compactFolders": false,
+  "files.exclude": {
+    ".local": true,
+    ".venv": true,
+    ".ruff_cache": true,
+    ".mypy_cache": true,
+    ".pytest_cache": true,
+    ".vscode": true,
+    ".gitignore": true,
+    ".gitattributes": true,
+    "**/*.egg-info": true,
+    "**/__pycache__": true,
+    "**/*.pyc": true,
+    "**/py.typed": true,
+    "build": true,
+    "dist": true,
+    "tools": true,
+    "tests": true,
+    "pyproject.toml": true,
+    "my_loop.py": true,
+    "practice.py": true,
+    "practice.cmd": true,
+    "embedding_control.code-workspace": true,
+    "DESIGN.md": true,
+    "Workspace/__init__.py": true,
+    "Workspace/*/__init__.py": true,
+    "CoreService/__init__.py": true,
+    "Libraries/objects/__init__.py": true,
+    "Libraries/utilities/__init__.py": true
+  },
+  "search.exclude": {
+    ".local": true,
+    ".venv": true,
+    "build": true,
+    "dist": true,
+    "runs": true,
+    "**/*.egg-info": true
+  }
+}

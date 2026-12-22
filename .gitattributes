@@ -1,0 +1,4 @@
+# Normalize source files across Windows, Linux and the Raspberry Pi.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf

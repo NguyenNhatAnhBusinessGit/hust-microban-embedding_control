@@ -1,0 +1,63 @@
+# Machine-specific environments, private settings and local snapshots
+.venv/
+.venv-*/
+venv/
+.local/
+.env
+.env.*
+!.env.example
+!.env.template
+.envrc
+secrets/
+*.local.json
+*.local.toml
+*.local.yaml
+*.local.yml
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Simulation evidence and temporary output. Keep report templates and test fixtures.
+/runs/
+/logs/
+/artifacts/
+*.log
+
+# Python packages, wheels and generated metadata
+__pycache__/
+*.py[cod]
+*.pyd
+*.egg-info/
+.eggs/
+*.egg
+*.whl
+build/
+dist/
+
+# Test, analysis and coverage caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Share the project's VS Code launch, task, settings and snippet files only.
+.vscode/*
+!/.vscode/launch.json
+!/.vscode/tasks.json
+!/.vscode/settings.json
+!/.vscode/microban.code-snippets
+*.code-workspace
+!/embedding_control.code-workspace
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*~

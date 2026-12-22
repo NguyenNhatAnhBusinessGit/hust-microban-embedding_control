@@ -1,0 +1,147 @@
+# Library reference and standalone demos
+
+A small Python library for experimenting with two virtual STS3215 servos, a single-turn encoder and a six-axis IMU. The package runs offline. No imports open a port. The [profile plan](../DESIGN.md) explains which object owns each decision.
+
+## Start in VS Code
+
+Open the [project root](../README.md). Double-click `practice.cmd` or run the following in PowerShell.
+
+```powershell
+.\.venv\Scripts\python.exe practice.py
+```
+
+Open the newest folder under `runs/`. Inspect `profiles.json`, `position.svg`, the complete `events.jsonl` stream and the Microban-compatible `trial.json`. The demo rejects a negative right-knee angle, moves two virtual joints, injects an overload on ID 2 and records its recovery. It advances a deterministic clock. Simulated steps do not predict hardware performance.
+
+**First edit** — In [practice.py](../Workspace/Examples/practice.py), change the target from 30 to 20 degrees and the listener threshold from 15 to 10. Run again. Compare the crossing and arrival times. Change one value at a time when studying cause and effect.
+
+## Standalone control example
+
+Edit `MyController.step()` in [my_loop.py](../Workspace/Examples/my_loop.py) and run `.\.venv\Scripts\python.exe my_loop.py`. Its starting implementation passes the requested angle straight through. Open the printed `report.html` in a browser. Switch plots or drag the shared time slider. The fault demo in [practice.py](../Workspace/Examples/practice.py) also allows jumping to overload and recovery times.
+
+In your own file, import `record_run` from `microban_control` and wrap your existing loop in `with record_run(knee, ankle, step_s=dt, label="Trial A") as folder:`. Add `parameters={"kp": kp}` for custom gains. Each run gets a new UTC folder inside `runs/`. Give all devices distinct names and use the same simulation clock. The logger subscribes to events and makes no motor calls.
+
+| File | What it records |
+| --- | --- |
+| `profiles.json` | Model, calibration, limits, monitoring, nominal step and your parameters |
+| `events.jsonl` | One event per line, flushed during the run. Includes reads, accepted writes, limits, faults, recovery and any attached encoder or IMU samples |
+| `samples.csv` | One row per fresh servo reading, including time, actual sample interval, active goal, command, angle, error, ticks, speed, voltage, current, temperature, load, status and active faults |
+| `summary.json` | Sample counts, per-motor tracking errors, peaks, timing, event counts and completion status |
+| `report.html` | Offline plots and incident times. Keep the sibling files for the download links |
+
+A control tick reads feedback before writing its next command. A CSV reading uses the goal and acknowledged command already active at that time. An initial reading without a command has blank goal and error. Signed error is **goal minus measured angle** in degrees. Statistics include all commanded samples, even during a fault. For a controller's exact input and output in one record, inspect `commanded` events for `sample_time_s`, `measured_deg`, `goal_deg`, `target_deg` (output), `dt_s` and `controller`.
+
+Use this for short offline runs. Samples are held in memory until the context exits, including during usual Python exceptions. A forced process kill can leave just the setup and partial event journal. Completion means the recording context exited normally. Check the incident list separately. The logger never stops a servo. Keep shutdown in your own `finally` block.
+
+## A single servo
+
+```python
+from microban_control import FaultCode, STS3215, ServoBus, ServoConfig, SimTransport, V1_RIGHT_KNEE
+
+sim = SimTransport()
+bus = ServoBus(sim)
+knee = STS3215(bus, ServoConfig(1, profile=V1_RIGHT_KNEE), clock=sim.now)
+print(knee.limits.min_deg, knee.limits.max_deg)
+print(knee.profile.model)
+knee.target_reached.once(print)
+knee.faulted.connect(print, where=lambda f: f.code == FaultCode.OVERLOAD)
+knee.recovered.connect(print)
+knee.sampled.when(lambda sample: sample.position_deg >= 15, print)
+knee.move_to_position(30)
+for _ in range(50):
+    sim.advance(0.02)
+    knee.poll()
+knee.stop()
+knee.close()
+```
+
+All public joint angles are in **degrees**. The device driver converts to encoder ticks using `zero_ticks + direction * degrees * 4096 / 360`. It rounds inside the allowed interval. A move outside the profile raises `CommandRejected` before transport I/O. The first valid move polls if there is no cached sample. Later commands require fresh, fault-free telemetry. Use `latest` for cached data, `poll()` for a new reading and `get_current_position()` for a fresh angle. A successful goal write means the chip replied. Arrival is a separate observation.
+
+Give both devices the **same bus** and different IDs. Close a servo before reusing its ID. The starter's `objects.actuator` and `utilities.controls` files forward to the new library from this workspace. Use the canonical imports above in installed code. The old one-argument serial-port placeholder is replaced by explicit bus and configuration arguments.
+
+## Choose a profile
+
+| Preset | Joint range | Purpose |
+| --- | --- | --- |
+| `PRACTICE` | −45° to 45° | generic simulated joint |
+| `V1_RIGHT_KNEE` | 0° to about 77° | R_J4_Knee_Pitch, V1 logical ID 24 |
+| `V1_LEFT_ANKLE` | about −25° to 25° | L_J6_Ankle_Roll, V1 logical ID 16 |
+
+IDs 1 and 2 belong to the virtual bench. Logical joint IDs describe the team model. The V1 presets preserve the exact radian limits in the corrected 100-step URDF. Verify the real joint's sign, center and clearance separately.
+
+```python
+from dataclasses import replace
+from microban_control import PRACTICE, ActuatorLimitProfile, PIDProfile, PIDLoop
+
+small = replace(
+    PRACTICE,
+    name="bench",
+    limit_profile=ActuatorLimitProfile("bench", -12, 12),
+    monitor=replace(PRACTICE.monitor, max_load_fraction=0.6),
+    pid_profile=PIDProfile("offline", kp=2, ki=0, kd=0),
+)
+loop = PIDLoop.from_profile(small, max_rate_deg_s=15)
+```
+
+Pass `small` into a new `ServoConfig`. Create one loop per controlled joint. Call `servo.step_control(loop, goal_deg=8, dt_s=0.02)` on your schedule. A custom [ControlLoop](microban_control/controller.py) implements `step` and `reset`. The PID example converts error to a bounded rate and integrates one step from the measured angle. Its gains are for the Python outer loop. It never writes the servo's onboard PID. Reset after interruptions. This is a teaching example without a real-time deadline guarantee.
+
+## Signals and failures
+
+`from microban_signals import Signal` works without the robot classes. The API follows [LemonSignal](https://data-oriented-house.github.io/LemonSignal/classes/signal.html) and its [connection lifecycle](https://data-oriented-house.github.io/LemonSignal/classes/connection.html). Python signals have a single typed payload. Use an immutable dataclass for several fields.
+
+```python
+from microban_signals import Signal
+
+angle = Signal[float]()
+listener = angle.connect(print)
+angle.fire(12.0)
+listener.disconnect()
+listener.reconnect()
+angle.once(print)
+angle.when(lambda value: value > 20, print)
+angle.fire(23.0)
+angle.destroy()
+```
+
+- `connect`, `once` and `when` return a connection with `connected`, `disconnect()` and `reconnect()`. One-shot listeners detach before calling back. Use `connect(fn, where=predicate)` for every match. Use `when(predicate, fn)` for a threshold that fires on the first true sample and rearms on false.
+- `await signal.wait(timeout=1)` waits for the next payload while a separate task drives the source. `Signal.wrap(source)` forwards messages. `disconnect_all()` removes subscriptions and releases waiters. `destroy()` also detaches forwarding and prevents reuse.
+- Callbacks run synchronously on one thread, newest first. New connections begin on the next fire. A failed listener is logged, then delivery continues. Keep handlers short and queue work for the next iteration. Do not recursively poll or command a device from its listeners.
+- `sampled`, `faulted`, `recovered` and `events` are common to sensors and actuators. `commanded`, `limit_hit`, `rejected`, `target_reached` and `stopped` belong to actuators. `faults` reports current issues. Fault and recovery notifications are edge-triggered. Check `FaultCode` for stale data, malformed replies, overload, thresholds and missed targets.
+- Call `rig.check_health()` every tick, including when samples stop. No thread runs in the background. Catch `BusError` after a communication failure. The last good sample remains cached. Obtain healthy telemetry before requesting another target. A timeout after a write leaves the actual device state uncertain.
+- A fault blocks new moves. It cannot cancel a target already sent. `stop()` explicitly requests simulated torque-off. `close()` only releases software resources. A stopped event records a reply to the request. It does not guarantee a mechanical brake or a safe pose.
+
+## Compose a body
+
+```python
+from microban_control import DeviceGroup, Encoder, IMU, ServoBus, ServoConfig, SimTransport, STS3215
+
+sim = SimTransport()
+knee = STS3215(ServoBus(sim), ServoConfig(1), clock=sim.now)
+encoder = Encoder("knee-encoder", clock=sim.now)
+imu = IMU("pelvis", clock=sim.now)
+body = DeviceGroup("leg", knee, encoder, imu)
+body.events.connect(print)
+knee.poll()
+encoder.update(2060)
+imu.update((0, 0, 9.80665), (0, 0, 0))
+body.check_health()
+body.close()
+for device in (knee, encoder, imu):
+    device.close()
+```
+
+The IMU accepts already aligned acceleration in m/s² and angular velocity in rad/s, subtracts configured biases and flags saturated inputs. It does not estimate orientation. The encoder reports one signed turn relative to zero. Both accept injected samples. A group forwards events and health checks without owning its members. Use unique names across the tree.
+
+## Test and package
+
+The project environment is ready. On a new machine, use Python 3.10+ and install with `python -m pip install -e ".[dev,serial]"`. The library itself uses only the standard library. pySerial is optional. The WASM check needs the neighboring Velxio project.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -v
+.\.venv\Scripts\python.exe -m mypy
+.\.venv\Scripts\python.exe -m ruff check
+.\.venv\Scripts\python.exe -m tools.check_velxio
+```
+
+[The driver](microban_control/servo.py) uses unicast PING, status reads and acknowledged position and torque-off writes for the [Velxio training chip](../../Velxio-STS3215/chip.c). [The WASM check](../tools/check_velxio.py) executes both compiled modules from the unchanged [starter](../../Velxio-STS3215/Pi5-Practice.vlx) with a simulated UART, clock and power. It does not run the hosted Pi, check your wires or consume a trial. The desktop package does not automatically appear in the guest. See [the bench guide](../../Velxio-STS3215/README.md) for the earlier Linux trial.
+
+For an existing simulated serial stream, use `ServoBus(SerialTransport(stream))` with finite read and write timeouts. Use one owner per stream. Current and load are simulated registers. A high load is not a measured shaft torque. The local fake, WASM host and actual hardware are different environments.

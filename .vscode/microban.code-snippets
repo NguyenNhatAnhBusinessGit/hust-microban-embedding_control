@@ -1,0 +1,18 @@
+{
+  "Microban system": {
+    "scope": "python",
+    "prefix": "mbsystem",
+    "body": [
+      "from CoreService import RobotContext, RobotRuntime",
+      "",
+      "",
+      "def setup(ctx: RobotContext, runtime: RobotRuntime) -> None:",
+      "    def update(dt_s: float) -> None:",
+      "        ${1:print(ctx.knee.latest)}",
+      "",
+      "    runtime.${2|connect_stepped,connect_control,connect_safety|}(update, hz=${3:10})",
+      "$0"
+    ],
+    "description": "Register a Microban system in Workspace/Systems"
+  }
+}
