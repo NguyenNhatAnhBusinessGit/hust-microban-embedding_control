@@ -26,14 +26,14 @@ package-dir = {"" = "Libraries", "CoreService" = "CoreService"}
 python_version = "3.10"
 strict = true
 mypy_path = "Libraries"
-files = ["CoreService", "Workspace", "Libraries", "main.py", "practice.py", "my_loop.py", "tests", "tools"]
+files = ["CoreService", "Workspace", "Libraries", "main.py", "tests", "tools"]
 cache_dir = ".local/mypy"
 
 [tool.pyright]
 typeCheckingMode = "strict"
 extraPaths = ["Libraries"]
 pythonVersion = "3.10"
-include = ["CoreService", "Workspace", "Libraries", "main.py", "practice.py", "my_loop.py", "tests", "tools"]
+include = ["CoreService", "Workspace", "Libraries", "main.py", "tests", "tools"]
 exclude = [".local", ".venv", "build", "dist", "runs", "**/__pycache__"]
 
 [tool.ruff]

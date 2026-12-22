@@ -1,13 +1,13 @@
 # Library reference and standalone demos
 
-A small Python library for experimenting with two virtual STS3215 servos, a single-turn encoder and a six-axis IMU. The package runs offline. No imports open a port. The [profile plan](../DESIGN.md) explains which object owns each decision.
+A small Python library for experimenting with two virtual STS3215 servos, a single-turn encoder and a six-axis IMU. The package runs offline. No imports open a port. The [design guide](../agents/DESIGN.md) explains which object owns each decision.
 
 ## Start in VS Code
 
-Open the [project root](../README.md). Double-click `practice.cmd` or run the following in PowerShell.
+For the normal workspace, follow the [first run](../README.md). The two examples below own their simulation clocks and run separately. Double-click [practice.cmd](../Workspace/Examples/practice.cmd) or run this from the project root.
 
 ```powershell
-.\.venv\Scripts\python.exe practice.py
+.\.venv\Scripts\python.exe -m Workspace.Examples.practice
 ```
 
 Open the newest folder under `runs/`. Inspect `profiles.json`, `position.svg`, the complete `events.jsonl` stream and the Microban-compatible `trial.json`. The demo rejects a negative right-knee angle, moves two virtual joints, injects an overload on ID 2 and records its recovery. It advances a deterministic clock. Simulated steps do not predict hardware performance.
@@ -16,7 +16,7 @@ Open the newest folder under `runs/`. Inspect `profiles.json`, `position.svg`, t
 
 ## Standalone control example
 
-Edit `MyController.step()` in [my_loop.py](../Workspace/Examples/my_loop.py) and run `.\.venv\Scripts\python.exe my_loop.py`. Its starting implementation passes the requested angle straight through. Open the printed `report.html` in a browser. Switch plots or drag the shared time slider. The fault demo in [practice.py](../Workspace/Examples/practice.py) also allows jumping to overload and recovery times.
+Edit `MyController.step()` in [my_loop.py](../Workspace/Examples/my_loop.py) and run `.\.venv\Scripts\python.exe -m Workspace.Examples.my_loop`. Its starting implementation passes the requested angle straight through. Open the printed `report.html` in a browser. Switch plots or drag the shared time slider. The fault demo in [practice.py](../Workspace/Examples/practice.py) also allows jumping to overload and recovery times.
 
 In your own file, import `record_run` from `microban_control` and wrap your existing loop in `with record_run(knee, ankle, step_s=dt, label="Trial A") as folder:`. Add `parameters={"kp": kp}` for custom gains. Each run gets a new UTC folder inside `runs/`. Give all devices distinct names and use the same simulation clock. The logger subscribes to events and makes no motor calls.
 
@@ -133,15 +133,17 @@ The IMU accepts already aligned acceleration in m/s² and angular velocity in ra
 
 ## Test and package
 
-The project environment is ready. On a new machine, use Python 3.10+ and install with `python -m pip install -e ".[dev,serial]"`. The library itself uses only the standard library. pySerial is optional. The WASM check needs the neighboring Velxio project.
+The runtime uses the standard library. For the development checks, install the optional tools into the project environment.
 
 ```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m unittest discover -v
 .\.venv\Scripts\python.exe -m mypy
 .\.venv\Scripts\python.exe -m ruff check
-.\.venv\Scripts\python.exe -m tools.check_velxio
 ```
 
-[The driver](microban_control/servo.py) uses unicast PING, status reads and acknowledged position and torque-off writes for the [Velxio training chip](../../Velxio-STS3215/chip.c). [The WASM check](../tools/check_velxio.py) executes both compiled modules from the unchanged [starter](../../Velxio-STS3215/Pi5-Practice.vlx) with a simulated UART, clock and power. It does not run the hosted Pi, check your wires or consume a trial. The desktop package does not automatically appear in the guest. See [the bench guide](../../Velxio-STS3215/README.md) for the earlier Linux trial.
+### Optional Velxio check
+
+[The driver](microban_control/servo.py) implements the training chip's ping, read, position and torque-off commands. If the team has supplied `Velxio-STS3215/Pi5-Practice.vlx` in a sibling directory next to the checkout, run `.\.venv\Scripts\python.exe -m tools.check_velxio`. [The check](../tools/check_velxio.py) runs the two compiled modules with simulated power, clock and UART. It does not start a hosted trial or verify physical wiring. The separate project contains `chip.c` and its own bench guide.
 
 For an existing simulated serial stream, use `ServoBus(SerialTransport(stream))` with finite read and write timeouts. Use one owner per stream. Current and load are simulated registers. A high load is not a measured shaft torque. The local fake, WASM host and actual hardware are different environments.

@@ -1,5 +1,8 @@
-"""Copy beside this file as e.g. balance.py. F5 loads every public script here.
-Names starting with _ are skipped. Each active file needs one setup function.
+"""Display the knee's cached angle at 10 Hz. Copy beside this file as balance.py.
+
+The runtime calls setup once, sends RobotContext on ready and ends the scheduled
+callback at shutdown. F5 skips files starting with an underscore. When copying,
+describe your object's owner, units, signal payloads and cleanup here.
 """
 
 from CoreService import RobotContext, RobotRuntime

@@ -1,0 +1,81 @@
+# Object ownership and signals
+
+This is the design contract for the offline Python workspace. See the [agent workflow](README.md) for checks and the [library guide](../Libraries/README.md) for standalone use.
+
+**Give each piece of state one owner.** Send requests through that object's public methods. Read current values through its public properties and subscribe to its typed signals for changes. The runtime owns the clock. A system that needs the same measurement as another system can use the same sample.
+
+## Where a change belongs
+
+| Concern | Owner | Responsibility |
+| --- | --- | --- |
+| Launch | [main.py](../main.py) | Choose the clock, initialization package, systems package, duration and output root. |
+| Construct the robot | [Workspace/Init/robot.py](../Workspace/Init/robot.py) | Build one bus, uniquely named devices and the context for this run. Choose profiles and calibration. |
+| Share observations | [RobotContext](../CoreService/context.py) | Read both motors once per frame, update sensors and check health. Pass the context into each system. |
+| Schedule and stop | [RobotRuntime](../CoreService/runtime.py) and [Scheduler](../CoreService/scheduler.py) | Register callbacks, order phases, stage writes, stop devices and release subscriptions. |
+| Control a joint | [control.py](../Workspace/Systems/control.py) | Give each joint an independent controller. Its `step` owns the control math and any controller memory. Its `setup` wires the objects to the clock. |
+| Observe a joint | [telemetry.py](../Workspace/Systems/telemetry.py) | Subscribe to device events or display a cached sample. Keep display code separate from control decisions. |
+| Device behavior | [Device](../Libraries/microban_control/device.py), [Actuator](../Libraries/microban_control/actuator.py) and [STS3215](../Libraries/microban_control/servo.py) | Device owns sample freshness and faults. Actuator checks motion requests. The model driver converts units and handles registers. |
+| Transport | [ServoBus](../Libraries/microban_control/bus.py) | Own request serialization and ID claims. Keep packet and register details behind the driver. |
+| Run evidence | [record_run](../Libraries/microban_control/runlog.py) | Listen to existing device events and write the journal, CSV, summary and HTML report. |
+
+Keep dependencies flowing from workspace scripts into services and libraries. The runtime discovers systems at startup. Libraries must be usable without importing the team's active workspace. Put reusable controller classes outside the auto-loaded systems directory. Keep math independent of I/O. Pass dependencies explicitly and avoid global mutable registries.
+
+## Follow one command
+
+1. [Initialization](../Workspace/Init/__init__.py) exposes `build()`. It returns a fresh context for each run. Public Python files directly under `Workspace/Systems` register `setup(ctx, runtime)` in alphabetical order. Imports must have no device, file or scheduler side effects.
+2. The runtime reads a healthy frame and fires `on_ready` once. Registration precedes that first read. During setup, `latest` can still be `None`.
+3. Each tick reads devices, checks health and runs safety callbacks. Due control callbacks call `step_control()` with a goal in degrees and elapsed seconds. The method validates the goal, reads the cached position, calls the controller and validates the proposed angle.
+4. The runtime stages at most one target per motor. A duplicate writer, rejected target, failed mandatory callback or stop request before dispatch cancels that tick's pending writes. After the health recheck, bus writes happen sequentially. If a later write fails, a previous command may already be active.
+5. An acknowledged write emits `commanded`. Observers see the frame sampled before dispatch. The simulation clock advances. A later sample can confirm arrival. Preserve this ordering in logs and new systems.
+6. After a normal run the runtime reads one final frame. On exit it attempts a stop on each motor, fires `on_shutdown`, closes devices and releases scheduled work. A stop acknowledgement cannot prove a mechanical brake.
+
+### Pick the right callback
+
+| Need | API | Failure behavior |
+| --- | --- | --- |
+| Required check | `runtime.connect_safety(check)` | An exception interrupts the run. Use `request_stop(reason)` for a deliberate stop. |
+| Compute a target | `runtime.connect_control(update, hz=50)` | An exception interrupts the run before dispatch. |
+| Periodic display | `runtime.connect_stepped(display, hz=2)` | Observer failures are logged. |
+| Every master tick | `runtime.stepped.connect(fn)` | Signal listener failures are logged and isolated. |
+| One change | A device signal | Keep the listener short. Commands belong in the control phase. |
+
+Scheduled callbacks receive `dt_s`. Integer rates range from 1 Hz to the master frequency. The first interval is nominal. Subsequent intervals use elapsed simulation time, including uneven spacing at rates such as 30 Hz on a 100 Hz clock. Within each phase, lower priority values run first and ties use registration order. Use a named phase and priority for dependencies. Avoid relying on filenames or signal listener order.
+
+## Design a signal
+
+Use [Signal](../Libraries/microban_signals/__init__.py) on the object that owns the change. Check [existing event types](../Libraries/microban_control/events.py) first. If several values travel together, define a frozen, typed record with units, source and simulation timestamp. Its owner publishes it after updating the corresponding public state. Keep signal creation, emission and destruction with that owner.
+
+| Question | Public read or event |
+| --- | --- |
+| Where is the knee now? | Read `ctx.knee.latest` and handle `None`. A late consumer should read current state as well as subscribing to future changes. |
+| Did the joint cross 15°? | Use `sampled.when(predicate, handler)` with a `ServoState`. The first true sample fires and a false sample rearms it. |
+| Did the motor acknowledge a target? | `commanded` sends a `Motion`. A `ControlCommand` also carries the goal, controller input, interval and sample time. |
+| Has motion finished? | `target_reached` concerns the latest commanded position. An outer loop can issue intermediate positions. Compare feedback with the final goal for task completion. |
+| Is a fault still present? | Read `faults`. Use `faulted` and `recovered` for transitions with a `Fault` payload. |
+| Why was a command rejected? | `rejected` carries a `Rejection`. Limit violations also fire `limit_hit`. The journal records a limit violation as one `limit` event. |
+
+Signals run synchronously and isolate exceptions. Put required interlocks in the safety phase. Read cached values in callbacks. Calling `poll()` or `get_current_position()` there creates another bus read and can re-enter the listener. Register once per run in `setup`. A device's own signals end when the device closes. If a subscriber can end sooner, retain its connection and disconnect it during teardown. Make cleanup safe to repeat. New services must release any owned resources even on failed startup.
+
+## Profiles and ownership
+
+| Type | Owns | Example |
+| --- | --- | --- |
+| MotorSpec | model reference values with units | ST-3215-C018 at 12 V, rated and stall torque separately |
+| ServoConfig | device ID, name, encoder zero, sign and chosen profile | mirrored leg |
+| ActuatorLimitProfile | permitted joint angle interval in degrees | practice or CAD range |
+| PIDProfile | optional host-side gains | an offline experiment |
+| ActuatorControlProfile | joint limits, PID option, target tolerance and deadline | motion policy |
+| MonitorProfile | maximum sample age and optional thresholds | detect stale or overloaded devices |
+| ActuatorProfile | named control profile plus monitoring and model data | a reusable preset |
+| EncoderProfile | counts per turn, zero and sign | absolute joint angle |
+| IMUProfile | frame name, axis biases and measurement ranges | body-frame telemetry |
+
+Keep [profiles](../Libraries/microban_control/profiles.py) immutable. Two devices may share a preset. Each needs its own [configuration](../Libraries/microban_control/config.py), feedback and controller state. The host controller returns an absolute angle in joint degrees. Keep raw ticks, mounting sign and encoder zero inside the conversion layer.
+
+## Evidence and limits
+
+The [FEETECH C018 model page](https://ftservo.github.io/ftservo-wiki/en/products/models/st-3215-c018/main/) distinguishes rated torque from peak stall torque. The [datasheet, p. 4](https://www.feetechrc.com/Data/feetechrc/upload/file/20240507/6385067068652648096680943.pdf#page=4) lists the onboard PID. Those figures are metadata. A load reading cannot establish shaft torque. No EEPROM writes or real PID calibration are planned.
+
+The [signal API](https://data-oriented-house.github.io/LemonSignal/classes/signal.html) and [connection lifecycle](https://data-oriented-house.github.io/LemonSignal/classes/connection.html) inspired the Python signal utility. The local implementation uses a single typed payload and synchronous callbacks.
+
+The bench uses virtual IDs 1 and 2. The encoder mirrors knee ticks and the IMU receives a stationary sample. These are simulated inputs. The optional [Velxio check](../tools/check_velxio.py) uses a separate local project. Its split UART, automatic torque enable, estimated current and fixed temperature belong to that specific chip simulation. Keep software thresholds and physical validation results separate.
