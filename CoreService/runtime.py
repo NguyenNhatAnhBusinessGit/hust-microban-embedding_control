@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import math
+import time
 from collections.abc import Callable
 from contextlib import ExitStack
 from importlib import import_module
 from pathlib import Path
 from pkgutil import iter_modules
 
-from microban_control import Motion, record_run
+from microban_control import Graphs, LiveDashboard, Motion, record_run
 from microban_signals import Signal
 
 from .context import RobotContext
@@ -35,6 +36,7 @@ class RobotRuntime:
         self._stop_reason: str | None = None
         self.tick = 0
         self.folder: Path | None = None
+        self.graphs = Graphs()
         self.on_ready = Signal[RobotContext]()
         self.stepped = Signal[float]()
         self.on_shutdown = Signal[RobotContext]()
@@ -98,9 +100,15 @@ class RobotRuntime:
         self._pending[command.device] = command
 
     def _run_ticks(
-        self, ctx: RobotContext, ticks: int, commits: dict[str, Callable[[Motion], None]]
+        self,
+        ctx: RobotContext,
+        ticks: int,
+        commits: dict[str, Callable[[Motion], None]],
+        *,
+        paced: bool,
     ) -> None:
         dt = 1 / self.frequency
+        start = time.monotonic()
         for index in range(ticks):
             self.tick = index
             if self._stopping():
@@ -130,6 +138,11 @@ class RobotRuntime:
             if self._stopping():
                 return
             ctx.sim.advance(dt)
+            if paced:
+                # Match wall time for viewing without changing the simulated dt.
+                remaining = start + (index + 1) * dt - time.monotonic()
+                if remaining > 0:
+                    time.sleep(remaining)
         self.tick = ticks
         ctx.read()
         ctx.check_health()
@@ -150,7 +163,12 @@ class RobotRuntime:
             raise RuntimeError("One or more simulated stops failed") from errors[0]
 
     def start(
-        self, seconds: float = 5.0, *, root: Path = Path("runs"), label: str = "Workspace control"
+        self,
+        seconds: float = 5.0,
+        *,
+        root: Path = Path("runs"),
+        label: str = "Workspace control",
+        live: LiveDashboard | None = None,
     ) -> Path:
         if self._started or self._factory is None:
             raise RuntimeError("Call load_init once and start a fresh runtime")
@@ -158,10 +176,13 @@ class RobotRuntime:
         if not math.isfinite(frames) or round(frames) < 1 or abs(frames - round(frames)) > 1e-8:
             raise ValueError("Choose a positive whole number of master ticks")
         self._started = True
-        ctx = self._factory()
+        ctx: RobotContext | None = None
         try:
+            ctx = self._factory()
             with record_run(
                 *ctx.devices,
+                graphs=self.graphs,
+                live=live,
                 root=root,
                 label=label,
                 step_s=1 / self.frequency,
@@ -176,7 +197,7 @@ class RobotRuntime:
                     try:
                         for module in self._systems:
                             import_module(module).setup(ctx, self)
-                        self._run_ticks(ctx, round(frames), commits)
+                        self._run_ticks(ctx, round(frames), commits, paced=live is not None)
                     except BaseException:
                         failed = True
                         raise
@@ -199,9 +220,11 @@ class RobotRuntime:
                                 json.dump(info, out, indent=2)
             return folder
         finally:
-            for device in ctx.devices:
-                if not device.closed:
-                    device.close()
+            self.graphs.close()
+            if ctx is not None:
+                for device in ctx.devices:
+                    if not device.closed:
+                        device.close()
             self._scheduler.close()
             self.on_ready.destroy()
             self.stepped.destroy()

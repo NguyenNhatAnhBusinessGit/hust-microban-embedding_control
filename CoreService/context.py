@@ -13,18 +13,27 @@ class RobotContext:
     ankle: STS3215
     encoder: Encoder
     imu: IMU
+    extra_motors: tuple[STS3215, ...] = ()
 
     @property
-    def motors(self) -> tuple[STS3215, STS3215]:
-        return self.knee, self.ankle
+    def motors(self) -> tuple[STS3215, ...]:
+        return self.knee, self.ankle, *self.extra_motors
+
+    def motor(self, name: str) -> STS3215:
+        """Resolve a registered motor by its ServoConfig name during setup."""
+        for motor in self.motors:
+            if motor.name == name:
+                return motor
+        raise KeyError(name)
 
     @property
-    def devices(self) -> tuple[STS3215, STS3215, Encoder, IMU]:
-        return self.knee, self.ankle, self.encoder, self.imu
+    def devices(self) -> tuple[STS3215 | Encoder | IMU, ...]:
+        return *self.motors, self.encoder, self.imu
 
     def read(self) -> None:
         knee = self.knee.poll()
-        self.ankle.poll()
+        for motor in (self.ankle, *self.extra_motors):
+            motor.poll()
         # The offline bench mirrors knee ticks and a stationary body-frame IMU.
         self.encoder.update(knee.position_ticks)
         self.imu.update((0, 0, 9.80665), (0, 0, 0))

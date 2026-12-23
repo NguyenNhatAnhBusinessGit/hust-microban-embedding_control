@@ -13,14 +13,17 @@ from microban_control import (
 
 from CoreService import RobotContext
 
+# Add one entry per extra virtual motor, for example ServoConfig(3, name="hip").
+EXTRA_SERVOS: tuple[ServoConfig, ...] = ()
 
-def build() -> RobotContext:
-    sim = SimTransport()
+
+def build(extra: tuple[ServoConfig, ...] = EXTRA_SERVOS) -> RobotContext:
+    knee_config = ServoConfig(1, name="knee", profile=V1_RIGHT_KNEE)
+    ankle_config = ServoConfig(2, name="ankle", direction=-1, profile=V1_LEFT_ANKLE)
+    configs = (knee_config, ankle_config, *extra)
+    sim = SimTransport(tuple(config.servo_id for config in configs))
     bus = ServoBus(sim)
-    knee = STS3215(bus, ServoConfig(1, name="knee", profile=V1_RIGHT_KNEE), clock=sim.now)
-    ankle = STS3215(
-        bus, ServoConfig(2, name="ankle", direction=-1, profile=V1_LEFT_ANKLE), clock=sim.now
-    )
+    knee, ankle, *others = (STS3215(bus, config, clock=sim.now) for config in configs)
     encoder = Encoder("knee-encoder", knee.config.encoder, clock=sim.now)
     imu = IMU("pelvis-imu", clock=sim.now)
-    return RobotContext(sim, bus, knee, ankle, encoder, imu)
+    return RobotContext(sim, bus, knee, ankle, encoder, imu, tuple(others))

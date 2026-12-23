@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import csv
 import json
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
-from importlib.resources import files
 from math import sqrt
 from pathlib import Path
 from statistics import fmean, median
+from threading import Lock
 
 from .controller import DeviceGroup
+from .dashboard import LiveDashboard, report_html
 from .events import ControlCommand, Event, Kind, ServoState
+from .graph import Graphs
 from .profiles import positive
 from .sensors import IMU, Encoder
 from .servo import STS3215
@@ -102,9 +104,16 @@ def _json(path: Path, value: object) -> None:
         json.dump(value, out, indent=2, allow_nan=False)
 
 
+_WINDOW = 500
+_COLUMNS = tuple(f.name for f in fields(_Sample))
+
+
 class _Recorder:
-    def __init__(self, motors: dict[str, STS3215]) -> None:
+    def __init__(self, motors: dict[str, STS3215], graphs: Graphs) -> None:
         self.motors = motors
+        self.graphs = graphs
+        self._lock = Lock()
+        self._recent: dict[str, deque[_Sample]] = {name: deque(maxlen=_WINDOW) for name in motors}
         self.rows: list[_Sample] = []
         self.previous: dict[str, float] = {}
         self.counts: dict[str, Counter[Kind]] = {name: Counter() for name in motors}
@@ -112,46 +121,65 @@ class _Recorder:
 
     def record(self, event: Event) -> None:
         data = event.data
-        if data.device in self.counts:
-            self.counts[data.device][event.kind] += 1
-        if isinstance(data, ServoState):
-            self.rows.append(
-                _sample(self.motors[data.device], data, self.previous.get(data.device))
-            )
-            self.previous[data.device] = data.time_s
-        if event.kind in (Kind.FAULT, Kind.RECOVERED, Kind.LIMIT, Kind.REJECTED):
-            self.incidents.append(event)
+        with self._lock:
+            if data.device in self.counts:
+                self.counts[data.device][event.kind] += 1
+            if isinstance(data, ServoState):
+                row = _sample(self.motors[data.device], data, self.previous.get(data.device))
+                self.rows.append(row)
+                self._recent[data.device].append(row)
+                self.previous[data.device] = data.time_s
+            if event.kind in (Kind.FAULT, Kind.RECOVERED, Kind.LIMIT, Kind.REJECTED):
+                self.incidents.append(event)
 
-    def finish(self, folder: Path, label: str, failure: str | None) -> None:
-        with (folder / "samples.csv").open("x", newline="", encoding="utf-8") as out:
-            writer = csv.DictWriter(out, fieldnames=[f.name for f in fields(_Sample)])
-            writer.writeheader()
-            for row in self.rows:
-                writer.writerow(asdict(row))
-
+    def snapshot(
+        self,
+        folder: Path,
+        label: str,
+        status: str = "running",
+        failure: str | None = None,
+        *,
+        live: bool = True,
+    ) -> dict[str, object]:
+        # Only copy references under the lock. Rendering and statistics stay off
+        # the control path while a browser follows the run.
+        with self._lock:
+            counts = {name: c.copy() for name, c in self.counts.items()}
+            incidents = self.incidents[-50:] if live else self.incidents
+            rows = [r for recent in self._recent.values() for r in recent] if live else self.rows
         summary = {
             "source": "simulation",
             "run": folder.name,
             "label": label,
-            "status": "complete" if failure is None else "interrupted",
+            "status": status,
             "exception": failure,
             "motors": {
-                name: _statistics([r for r in self.rows if r.device == name], counts)
-                for name, counts in self.counts.items()
+                name: _statistics([r for r in rows if r.device == name], events)
+                for name, events in counts.items()
             },
         }
-        _json(folder / "summary.json", summary)
-        template = files("microban_control").joinpath("report.html").read_text(encoding="utf-8")
-        payload = json.dumps(
-            {
-                "summary": summary,
-                "samples": [asdict(r) for r in self.rows],
-                "incidents": [asdict(event) for event in self.incidents],
-            },
-            allow_nan=False,
-        ).replace("<", "\\u003c")
+        return {
+            "summary": summary,
+            "samples": [{key: getattr(row, key) for key in _COLUMNS} for row in rows],
+            "incidents": [asdict(event) for event in incidents],
+            "graphs": self.graphs.snapshot(_WINDOW if live else None),
+            "window": _WINDOW if live else None,
+        }
+
+    def finish(self, folder: Path, label: str, failure: str | None) -> dict[str, object]:
+        with (folder / "samples.csv").open("x", newline="", encoding="utf-8") as out:
+            writer = csv.DictWriter(out, fieldnames=_COLUMNS)
+            writer.writeheader()
+            for row in self.rows:
+                writer.writerow(asdict(row))
+
+        status = "complete" if failure is None else "interrupted"
+        data = self.snapshot(folder, label, status, failure, live=False)
+        _json(folder / "summary.json", data["summary"])
+        _json(folder / "graphs.json", data["graphs"])
         with (folder / "report.html").open("x", encoding="utf-8") as out:
-            out.write(template.replace("__RUN_DATA__", payload))
+            out.write(report_html(data))
+        return data
 
 
 @contextmanager
@@ -161,8 +189,10 @@ def record_run(
     label: str = "Servo practice",
     step_s: float | None = None,
     parameters: Mapping[str, str | float | bool] | None = None,
+    graphs: Graphs | None = None,
+    live: LiveDashboard | None = None,
 ) -> Generator[Path, None, None]:
-    """Capture a finite simulation. Only the event journal is streamed during the run.
+    """Capture a finite simulation. Optionally serve a rolling view on loopback.
 
     Use distinct device names and one shared simulation clock. Own the scheduling
     and shutdown in your loop. Exiting this context never moves or closes a motor.
@@ -192,7 +222,9 @@ def record_run(
             if len(matches) == 1:
                 settings[key] = asdict(matches[0].profile)
         _json(folder / "profiles.json", settings)
-        recorder = _Recorder(motors)
+        recorder = _Recorder(motors, graphs if graphs is not None else Graphs())
+        if live is not None:
+            live.watch(lambda: recorder.snapshot(folder, label))
         group.events.connect(recorder.record)
         failure = None
         try:
@@ -202,6 +234,8 @@ def record_run(
             failure = type(exc).__name__
             raise
         finally:
-            recorder.finish(folder, label, failure)
+            data = recorder.finish(folder, label, failure)
+            if live is not None:
+                live.finish(data)
     finally:
         group.close()

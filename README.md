@@ -1,6 +1,6 @@
 # embedding_control
 
-Run a simulated knee and ankle from Python. Change a target, watch the joint move, then open a report that compares the goal, the command and the measured angle. You can do the whole exercise offline without a motor or a simulator account.
+Run a simulated knee and ankle from Python. Watch the goal, command and measured angle in a browser as the control loop runs. You can do the whole exercise offline without a motor or a simulator account.
 
 **Already set up?** Open [control.py](Workspace/Systems/control.py), change `KNEE_GOAL_DEG` from `30.0` to `20.0`, and press **F5** in [the VS Code workspace](embedding_control.code-workspace).
 
@@ -17,6 +17,59 @@ py -3.13 -m venv .venv
 The default run covers five simulated seconds. The knee aims for 30° and the ankle for 10°. The terminal prints both positions twice per simulated second. Open the final **Report** link and drag the time slider to compare the two joints. Each run keeps its own folder under `runs/`.
 
 In VS Code, **F5** debugs the whole workspace and **Ctrl+Shift+B** runs it. Both launch [main.py](main.py). The files in `Workspace/Systems` register work when the application starts.
+
+## Watch telemetry live
+
+Telemetry is the timestamped feedback, commands and events produced during a run. Open **Run and Debug → embedding_control • Live telemetry** and press **F5**. The equivalent terminal command is
+
+```powershell
+.\.venv\Scripts\python.exe main.py --live --seconds 15
+```
+
+The browser opens a read-only page on this computer. Click a plot or drag the slider to inspect every graph at the same instant. **Pause view** freezes only the display. **Follow live** catches up. The live window shows the latest 500 readings per motor and up to 50 recent incidents. When the run ends, the tab receives the full session and the server closes. Reopen `runs/<run>/report.html` from the terminal's **Report** link. Use `--no-browser` with `--live` to open the printed URL yourself within ten seconds.
+
+### Add a servo and plot its signals
+
+1. **Register it.** In [robot.py](Workspace/Init/robot.py), replace the empty `EXTRA_SERVOS` tuple. Give each simulated motor a unique ID and name. The default practice profile works for this exercise.
+
+   ```python
+   EXTRA_SERVOS: tuple[ServoConfig, ...] = (ServoConfig(3, name="hip"),)
+   ```
+
+   Run once. The hip gets its own card and appears on the joint speed plot. Its position stays at zero until you command it.
+
+2. **Set a goal.** In [control.py](Workspace/Systems/control.py), put these lines inside `setup`, before `def update`.
+
+   ```python
+   hip = ctx.motor("hip")
+   hip_loop = JointStepController()
+   ```
+
+   Add this line inside the existing 50 Hz `update(dt_s)` alongside the two other commands.
+
+   ```python
+   hip.step_control(hip_loop, goal_deg=12.0, dt_s=dt_s)
+   ```
+
+3. **Name a graph and select the value.** In [telemetry.py](Workspace/Systems/telemetry.py), add these lines once inside `setup`, outside the motor loop.
+
+   ```python
+   hip = ctx.motor("hip")
+   graph = runtime.graphs.create_graph("Hip feedback", unit="°")
+   graph.plot(hip.sampled, lambda sample: sample.position_deg, series=hip.name)
+   ```
+
+   Run again. **Hip feedback** appears under **Signal graphs**. The graph uses the sample's timestamp and needs no extra bus reads. To calculate a value yourself, replace the `graph.plot(...)` line with this listener.
+
+   ```python
+   def on_sample(sample: ServoState) -> None:
+       graph.add_value(sample.time_s, abs(sample.position_deg), series="Magnitude")
+
+
+   hip.sampled.connect(on_sample)
+   ```
+
+Use `ctx.knee` or `ctx.ankle` in place of `ctx.motor("hip")` to plot either starter joint directly. The [graph reference](Libraries/README.md#timestamped-graphs) covers multi-series plots and export.
 
 ## Write your first controller
 
@@ -75,6 +128,6 @@ The runtime reads the devices, checks their health, runs the controllers and sen
 
 Run `.\.venv\Scripts\python.exe -m unittest discover` or choose **embedding_control • Run tests** in VS Code. The simulator and tests run without the separate Velxio project.
 
-For a run, inspect `report.html` for graphs, `samples.csv` for readings and `events.jsonl` for individual decisions. The JSON files `profiles.json`, `runtime.json` and `summary.json` record settings, scheduling and results.
+For a run, inspect `report.html` for plots, `graphs.json` for custom series, `samples.csv` for readings and `events.jsonl` for individual decisions. The JSON files `profiles.json`, `runtime.json` and `summary.json` record settings, scheduling and results.
 
 All readings here are simulated. The external encoder mirrors the knee, the IMU is stationary and the load field does not measure shaft torque.

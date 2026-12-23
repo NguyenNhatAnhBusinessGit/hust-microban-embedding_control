@@ -1,178 +1,340 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Microban · Servo log</title>
+<title>Microban · Servo telemetry</title>
+<link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f3f5f7;color:#172637;font:15px/1.5 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
-main{width:min(1150px,94%);margin:32px auto}
-header,.row,nav,.readout{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-header{border-bottom:1px solid #ccd6de;padding-bottom:18px}
-h1,h2,p{margin:0} h1{font-size:29px;letter-spacing:-.7px} h2{font-size:18px}
-p,small{color:#546577}small{font-size:13px}
-.tag{color:#00675f;font-weight:700;font-size:12px;letter-spacing:1.8px;text-transform:uppercase}
-.warn{color:#a23516}nav{justify-content:start} a{color:#16578b;text-underline-offset:3px}
-#cards{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(470px,100%),1fr))}
-section{background:white;border:1px solid #d5dfe6;border-radius:12px;min-width:0;padding:18px 20px}
-#toolbar{margin:20px 0 14px}
-select{font:inherit;background:white;border:1px solid #c4ced8;border-radius:6px;padding:6px}
-.legend{display:flex;gap:16px;font-size:14px;font-weight:600}
-svg{width:100%;display:block;overflow:visible}
-svg text{font:12px "Segoe UI",sans-serif;fill:#586c7d}
-.readout{font-weight:600;font-size:14px;background:#f4f7fa;border-radius:6px;padding:9px 12px}
-.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0 0}
-strong{font-size:18px;display:block}
-#timeline{margin:20px 0}input{width:100%;accent-color:#186b77}
-#journal{overflow:auto;margin-bottom:18px}table{width:100%;border-collapse:collapse;margin-top:12px}
-th,td{text-align:left;font-size:14px;padding:8px 12px 8px 0;border-top:1px solid #e3e9ed}
-th{color:#506276;font-size:13px}td:last-child{min-width:180px}
-td button{font:inherit;color:#16578b;background:none;border:0;cursor:pointer;text-decoration:underline}
-@media(max-width:550px){section{padding:12px}.readout{font-size:12px;gap:4px}strong{font-size:15px}}
+:root{--ink:#15253a;--muted:#52657b;--line:#d8e0e8;--teal:#006e65;--mono:Consolas,"Liberation Mono",monospace}
+body{margin:0;background:#f3f6f9;color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header>.row{width:min(1180px,94%);margin:auto}
+header{background:#122439;color:#fff}
+header>.row{min-height:60px;padding:12px 0}
+.row,.group,.legend,.readout{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.row{justify-content:space-between}
+.brand{font-size:17px;letter-spacing:.2px;font-weight:650}
+.brand svg{width:34px;color:#5be5c9}
+#status,.tag,#sim{font-size:12px;letter-spacing:1px;font-weight:650;text-transform:uppercase}
+#status{display:flex;align-items:center;gap:7px;color:#9df2dc}
+#status::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+#status.warn{color:#ffb591}
+#sim{color:#cedce9;border-left:1px solid #415166;padding-left:14px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(24px,4vw,32px);letter-spacing:-.8px;font-weight:650}
+h2{font-size:20px;letter-spacing:-.4px}
+h3{font-size:17px;overflow-wrap:anywhere}
+p,small,#meta{color:var(--muted)}
+small,#meta{font-size:13px}
+#meta{font-family:var(--mono);overflow-wrap:anywhere}
+a{color:#155f86;font-weight:600;text-underline-offset:3px}
+#identity{margin:22px 0 18px}
+nav{font-size:14px}
+nav[hidden],button[hidden],div[hidden]{display:none}
+section,#timeline{background:white;border:1px solid var(--line);border-radius:12px;padding:18px 20px;min-width:0}
+#timeline{display:flex;align-items:center;gap:20px;padding:14px 18px;position:sticky;top:6px;z-index:2;box-shadow:0 3px 12px #15253a08}
+#time{font:600 17px var(--mono);white-space:nowrap;min-width:80px}
+input{flex:1;min-width:45px;accent-color:var(--teal);cursor:pointer}
+button,select{font:inherit;font-weight:600;font-size:14px;color:var(--ink);background:white;border:1px solid #bccbd9;border-radius:7px;padding:7px 12px;cursor:pointer}
+button:hover,select:hover{background:#edf6f5}
+#follow{min-width:114px;color:var(--teal)}
+#follow[aria-pressed="false"]{background:var(--teal);color:white;border-color:var(--teal)}
+#toolbar,.subhead{margin:23px 0 12px}
+.legend{gap:16px;font-weight:600;font-size:14px}
+.legend span::before,.readout span::before{content:"";display:inline-block;width:14px;border-top:3px solid var(--color);vertical-align:middle;margin-right:6px}
+.legend span:nth-child(2)::before{border-top-style:dashed}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:16px}
+.grid section{container-type:inline-size}
+.device{display:flex;align-items:center;gap:10px;min-width:0}
+.tag{font:600 12px var(--mono);color:#445977;background:#edf2f8;padding:3px 7px;border-radius:5px;white-space:nowrap}
+.plot svg{width:100%;display:block;cursor:crosshair;overflow:visible}
+.plot text{font:12px var(--mono);fill:#607389}
+.plot p{padding:60px 0;text-align:center}
+.readout{font-size:14px;padding:10px 12px;background:#f4f7fa;border-radius:6px;gap:8px 16px;justify-content:space-between;overflow-wrap:anywhere}
+.readout span::before{width:8px;height:8px;background:var(--color);border:0;border-radius:50%;margin-bottom:1px}
+.readout b{font-family:var(--mono);font-weight:600}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 0}
+.metrics b{font-size:17px;display:block}
+.warn{color:#a43a19}
+#journal{margin-top:22px;overflow:auto}
+#issues{margin-top:10px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;font-size:14px;padding:8px 12px 8px 0;border-top:1px solid var(--line)}
+th{color:var(--muted);font-size:13px}td:last-child{min-width:180px}
+td button{font:inherit;color:#16578b;background:none;border:0;text-decoration:underline;padding:0}
+footer{margin:18px 0 36px;font-size:13px}
+#scope{max-width:550px}
+@container (max-width:430px){
+  .plot text{font-size:15px}
+  .readout{font-size:13px;gap:6px 10px}
+  .metrics small{font-size:12px}
+}
+@media(max-width:650px){
+  section,#timeline{padding:12px}
+  #timeline,.group,.row{gap:8px}
+  #follow{min-width:85px;padding:6px}
+  #time{font-size:14px;min-width:auto}
+  .metrics b{font-size:15px}
+  .readout{justify-content:start}
+  #identity{margin-top:16px}
+  #sim,#status{font-size:10px;letter-spacing:.5px}
+  .brand{font-size:15px}
+}
 </style>
+</head>
+<body>
+<header><div class="row">
+  <div class="group brand"><svg viewBox="0 0 36 24" aria-hidden="true"><path d="M1 13h7l4-10 7 18 5-15 4 7h7" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>Microban</div>
+  <div class="group"><span id="status" role="status">Connecting</span><span id="sim">Simulation</span></div>
+</div></header>
 <main>
-<header>
-  <div><div class="tag">Microban &nbsp; / &nbsp; simulation</div><h1 id="title"></h1><small id="meta"></small></div>
-  <nav><a href="samples.csv">Samples CSV</a><a href="events.jsonl">Events</a><a href="profiles.json">Setup</a><a href="summary.json">Summary</a></nav>
-</header>
-<div class="row" id="toolbar">
-<label>Plot &nbsp;<select id="channel" aria-label="Plot channel"></select></label>
-<div class="legend" id="legend"></div>
-</div>
-<div id="cards"></div>
-<div id="timeline">
-  <div class="row"><b id="time"></b><small>Drag to inspect both joints at the same time. Readings use the latest sample at or before the cursor.</small></div>
-  <input type="range" min="0" max="0" value="0" id="scrub" aria-label="Simulation time">
-</div>
-<section id="journal"><h2>Faults, recoveries and rejected commands</h2><div id="issues"></div></section>
-<p>Angles use the joint frame. Error is goal minus measured angle. The first reading can precede the first command. Electrical readings and load are simulated. Shaft torque is unavailable.</p>
+  <div class="row" id="identity">
+    <div><h1>Servo telemetry</h1><div id="meta">Waiting for the first sample…</div></div>
+    <nav class="group" id="files" hidden><a href="samples.csv">Samples CSV</a><a href="graphs.json">Graphs</a><a href="events.jsonl">Events</a><a href="profiles.json">Setup</a><a href="summary.json">Summary</a></nav>
+    <small id="scope"></small>
+  </div>
+  <div id="timeline">
+    <output id="time" for="scrub">0.000 s</output>
+    <input type="range" min="0" max="0" value="0" id="scrub" aria-label="Simulation time">
+    <button type="button" id="follow" title="Only the display pauses. The simulation continues.">Latest</button>
+  </div>
+  <div id="toolbar" class="row">
+    <div class="group"><h2>Servos</h2><select id="channel" aria-label="Plot channel"></select></div>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="grid" id="cards"></div>
+  <div class="row subhead" id="graphTitle" hidden><h2>Signal graphs</h2><small>Click any plot to inspect all signals at the same time.</small></div>
+  <div class="grid" id="graphs"></div>
+  <section id="journal"><div class="row"><h2>Event log</h2><small>Faults, recoveries and rejected commands</small></div><div id="issues"></div></section>
+  <footer><p>Angles use the joint frame. Tracking error compares the goal with feedback. Command error uses the active command. Readouts use the latest point at or before the cursor.</p>
+  <p>Electrical values and load are synthetic. Shaft torque is unavailable.</p></footer>
 </main>
 <script id="data" type="application/json">__RUN_DATA__</script>
 <script>
 "use strict";
 const el = id => document.getElementById(id);
-const {summary,samples,incidents} = JSON.parse(el("data").textContent);
-const numeric = (v,unit="",n=2) => Number.isFinite(v) ? v.toFixed(n)+unit : "—";
-function add(parent,tag,text,css) {
-  const obj=document.createElement(tag);
-  if(text!=null) obj.textContent=text;
-  if(css) obj.className=css;
-  parent.append(obj); return obj;
-}
-el("title").textContent=summary.label;
-el("meta").textContent=summary.run+"   ·   "+summary.status+(summary.exception?" / "+summary.exception:"");
-if(summary.exception)el("meta").className="warn";
-const channels=[
+const channel = el("channel"), scrub = el("scrub"), follow = el("follow");
+const channels = [
   ["Joint angle","°",["goal_deg","command_deg","position_deg"]],
-  ["Tracking error","°",["error_deg"]],["Speed","°/s",["speed_deg_s"]],
-  ["Voltage"," V",["voltage_v"]],["Current"," A",["current_a"]],
-  ["Temperature"," °C",["temperature_c"]],["Load fraction","",["load_fraction"]],
-  ["Sample interval"," s",["interval_s"]]
+  ["Tracking error","°",["error_deg"]], ["Speed","°/s",["speed_deg_s"]],
+  ["Voltage","V",["voltage_v"]], ["Current","A",["current_a"]],
+  ["Temperature","°C",["temperature_c"]], ["Load fraction","",["load_fraction"]],
+  ["Sample interval","s",["interval_s"]], ["Encoder","ticks",["position_ticks"]]
 ];
-const labels=["Goal","Command","Measured"], colors=["#a54c09","#6e51ba","#02786f"];
-const channel=el("channel"), scrub=el("scrub");
-channels.forEach(([name])=>add(channel,"option",name));
-const times=[...new Set([...samples.map(r=>r.time_s), ...incidents.map(i=>i.data.time_s)])].sort((a,b)=>a-b);
-if(!times.length) times.push(0);
-const start=times[0], duration=times.at(-1)-start||1;
-scrub.max=times.length-1; scrub.value=scrub.max;
-const x=t=>48+420*(t-start)/duration;
-const cards=Object.entries(summary.motors).map(([name,m])=>{
-  const rows=samples.filter(r=>r.device===name);
-  const card=add(el("cards"),"section");
-  const head=add(card,"div",null,"row");
-  add(head,"h2",name);
-  add(head,"small",m.samples+" readings  ·  "+(m.events.fault||0)+" faults");
-  const plot=add(card,"div");
-  const readout=add(card,"div",null,"readout");
-  const metrics=add(card,"div",null,"metrics");
-  for(const [k,v] of [["Angle RMSE",m.rmse_deg],["Median |error|",m.median_abs_error_deg],["Peak |error|",m.peak_abs_error_deg]]){
-    const cell=add(metrics,"div"); add(cell,"small",k); add(cell,"strong",numeric(v,"°",3));
+const colors = ["#00776c","#6d4cc3","#b24e00","#006db0","#b73376","#5c7124"];
+const labels = ["Goal","Command","Measured"];
+const unitText = unit => unit && !unit.startsWith("°") ? " "+unit : unit;
+const fmt = (v,unit="",n=2) => Number.isFinite(v) ? v.toFixed(n)+unitText(unit) : "—";
+function add(parent, tag, text, css) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (css) node.className = css;
+  parent.append(node);
+  return node;
+}
+for (const [name] of channels) add(channel,"option",name);
+let latest = JSON.parse(el("data").textContent);
+let shown = null, following = true, times = [0], plots = [], start = 0, duration = 1;
+const live = latest === null;
+el("files").hidden = live;
+const x = t => 56 + 430*(t-start)/duration;
+
+// A trace contains ordered [time_s, value] pairs, possibly at a different rate
+// from the motor samples. Never interpolate a readout from a future command.
+function previous(points, t) {
+  let a = 0, b = points.length;
+  while (a < b) {
+    const m = (a+b) >> 1;
+    if (points[m][0] <= t) a = m+1;
+    else b = m;
   }
-  return {rows,plot,readout};
-});
-function draw(){
-  const [name,unit,keys]=channels[channel.selectedIndex];
-  const series=keys.map((key,i)=>({key,label:keys.length===1?name:labels[i],color:keys.length===1?colors[2]:colors[i]}));
-  el("legend").replaceChildren();
-  for(const s of series)add(el("legend"),"span",s.label).style.color=s.color;
-  for(const {rows,plot} of cards){
-    plot.replaceChildren();
-    if(!rows.length){add(plot,"p","No feedback captured.");continue}
-    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-    svg.setAttribute("viewBox","0 0 492 226"); plot.append(svg);
-    function mark(tag,props,text){
-      const part=document.createElementNS(svg.namespaceURI,tag);
-      for(const [key,value] of Object.entries(props))part.setAttribute(key,value);
-      if(text!=null)part.textContent=text;
-      svg.append(part); return part;
-    }
-    let lo=Infinity,hi=-Infinity;
-    for(const r of rows) for(const k of keys)if(Number.isFinite(r[k])){lo=Math.min(lo,r[k]); hi=Math.max(hi,r[k])}
-    if(!Number.isFinite(lo)){plot.replaceChildren(); add(plot,"p","No readings for this channel.");continue}
-    const pad=hi===lo?Math.max(.01,Math.abs(lo)*.05):.08*(hi-lo);
-    lo-=pad;hi+=pad;
-    const y=v=>188-160*(v-lo)/(hi-lo);
-    for(let i=0;i<=4;i++){
-      const t=start+duration*i/4,v=lo+(hi-lo)*i/4;
-      mark("line",{x1:48,x2:468,y1:y(v),y2:y(v),stroke:"#e0e7ed"});
-      mark("text",{x:41,y:y(v)+4,"text-anchor":"end"},numeric(v,"",hi-lo<1?3:1));
-      mark("text",{x:x(t),y:211,"text-anchor":"middle"},numeric(t,"s"));
-    }
-    for(const r of rows)if(r.faults)mark("line",{x1:x(r.time_s),x2:x(r.time_s),y1:25,y2:190,stroke:"#df6f4c","stroke-width":4,opacity:.32});
-    for(const [i,s] of series.entries()){
-      let d="",prev=null;
-      for(const r of rows){
-        const v=r[s.key];
-        if(v==null){prev=null;continue}
-        const px=x(r.time_s).toFixed(2),py=y(v).toFixed(2);
-        if(prev==null)d+="M"+px+" "+py+"l0 .01";
-        else if(keys.length===3&&i<2)d+="H"+px+"V"+py;
-        else d+="L"+px+" "+py;
-        prev=v;
-      }
-      mark("path",{d,fill:"none",stroke:s.color,"stroke-width":(keys.length===3?[5,3,2]:[2])[i],"stroke-linecap":"round","stroke-dasharray":keys.length===3&&i===1?"6 6":"none"});
-    }
-    mark("line",{class:"cursor",y1:18,y2:190,stroke:"#374b60","stroke-dasharray":"3 3"});
-    svg.onpointerdown=e=>{
-      const box=svg.getBoundingClientRect();
-      selectTime(start+duration*((e.clientX-box.left)/box.width*492-48)/420);
-    };
+  return points[a-1];
+}
+function draw(card, traces, unit, rows=[]) {
+  const plot = add(card,"div",null,"plot");
+  const readout = add(card,"div",null,"readout");
+  let lo = Infinity, hi = -Infinity;
+  for (const {points} of traces) for (const [,v] of points) {
+    if (Number.isFinite(v)) { lo = Math.min(lo,v); hi = Math.max(hi,v); }
   }
+  if (!Number.isFinite(lo)) {
+    add(plot,"p","Waiting for values");
+    readout.hidden = true;
+    return;
+  }
+  const pad = hi === lo ? Math.max(.01,Math.abs(lo)*.05) : .09*(hi-lo);
+  lo -= pad; hi += pad;
+  const y = v => 174 - 155*(v-lo)/(hi-lo);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox","0 0 514 212");
+  svg.setAttribute("role","img");
+  svg.setAttribute("aria-label",card.querySelector("h3").textContent+" · "+unit+" over seconds");
+  plot.append(svg);
+  function mark(tag, properties, text) {
+    const part = document.createElementNS(svg.namespaceURI,tag);
+    for (const [key,value] of Object.entries(properties)) part.setAttribute(key,value);
+    if (text != null) part.textContent = text;
+    svg.append(part);
+    return part;
+  }
+  for (let i=0; i<=4; i++) {
+    const t = start + duration*i/4, v = lo + (hi-lo)*i/4;
+    mark("line",{x1:56,x2:486,y1:y(v),y2:y(v),stroke:"#e0e7ed"});
+    mark("text",{x:49,y:y(v)+4,"text-anchor":"end"},fmt(v,"",hi-lo<1?3:hi-lo>1000?0:1));
+    mark("text",{x:x(t),y:197,"text-anchor":"middle"},fmt(t,"s",duration<.1?3:duration<1?2:1));
+  }
+  for (const row of rows) if (row.faults) {
+    mark("line",{x1:x(row.time_s),x2:x(row.time_s),y1:19,y2:174,stroke:"#da5528","stroke-width":4,opacity:.3});
+  }
+  for (const trace of traces) {
+    let d = "", started = false;
+    for (const [t,v] of trace.points) {
+      if (!Number.isFinite(v)) { started=false; continue; }
+      const px = x(t).toFixed(2), py = y(v).toFixed(2);
+      if (!started) d += "M"+px+" "+py+"l0 .01";
+      else if (trace.step) d += "H"+px+"V"+py;
+      else d += "L"+px+" "+py;
+      started = true;
+    }
+    mark("path",{d,fill:"none",stroke:trace.color,"stroke-width":trace.width||2.4,
+      "stroke-linecap":"round","stroke-dasharray":trace.dash||"none"});
+    const item = add(readout,"span",trace.label+" ");
+    item.style.setProperty("--color",trace.color);
+    trace.value = add(item,"b");
+  }
+  const cursor = mark("line",{class:"cursor",y1:15,y2:177,stroke:"#395268","stroke-dasharray":"3 3"});
+  svg.onpointerdown = e => {
+    const box = svg.getBoundingClientRect();
+    selectTime(start + duration*((e.clientX-box.left)/box.width*514-56)/430);
+  };
+  plots.push({cursor,traces,unit});
+}
+function update() {
+  const t = times[+scrub.value];
+  el("time").textContent = fmt(t,"s",3);
+  for (const {cursor,traces,unit} of plots) {
+    cursor.setAttribute("x1",x(t));
+    cursor.setAttribute("x2",x(t));
+    for (const trace of traces) trace.value.textContent = fmt(previous(trace.points,t)?.[1],unit,3);
+  }
+  const running = latest?.summary.status === "running";
+  follow.textContent = following && running ? "Pause view" : running ? "Follow live" : "Latest";
+  follow.setAttribute("aria-pressed",String(following));
+}
+function selectTime(t) {
+  following = false;
+  let index=0;
+  for (let i=1; i<times.length; i++) if (Math.abs(times[i]-t)<Math.abs(times[index]-t)) index=i;
+  scrub.value=index;
   update();
 }
-function selectTime(t){
-  let index=0;
-  for(let i=1;i<times.length;i++)if(Math.abs(times[i]-t)<Math.abs(times[index]-t))index=i;
-  scrub.value=index; update();
-}
-function update(){
-  const t=times[+scrub.value], [name,unit,keys]=channels[channel.selectedIndex];
-  el("time").textContent="Simulation time  "+numeric(t," s",3);
-  for(const {rows,plot,readout} of cards){
-    const cursor=plot.querySelector(".cursor");
-    if(cursor){cursor.setAttribute("x1",x(t));cursor.setAttribute("x2",x(t))}
-    let row;
-    for(const r of rows) if(r.time_s<=t)row=r;
-    readout.replaceChildren();
-    if(!row){add(readout,"span","Awaiting feedback"); continue}
-    for(const [i,k] of keys.entries())add(readout,"span",(keys.length===1?name:labels[i])+" "+numeric(row[k],unit,3));
-    if(row.faults)add(readout,"span",row.faults,"warn");
+function render(data) {
+  if (!data) return;
+  shown = data;
+  const {summary,samples,incidents,graphs,window:limit} = data;
+  const stamp = times[+scrub.value];
+  el("meta").textContent = summary.label+"  /  "+summary.run;
+  el("scope").textContent = limit ? "Live view shows the last "+limit+" readings per servo and up to 50 recent events." :
+    live ? "Full session loaded. Open the saved report from the terminal to view it again." : "";
+  // Use one shared axis. Ignore old incidents and inactive series outside the
+  // rolling motor window, but keep all points in the standalone file.
+  let cutoff = -Infinity;
+  if (limit && samples.length) cutoff = samples.reduce((t,r)=>Math.min(t,r.time_s),Infinity);
+  const all = new Set(samples.map(r=>r.time_s));
+  for (const event of incidents) if (event.data.time_s >= cutoff) all.add(event.data.time_s);
+  for (const graph of graphs) for (const points of Object.values(graph.series)) {
+    for (const [t] of points) if (t >= cutoff) all.add(t);
   }
-}
-scrub.oninput=update; channel.onchange=draw;
-if(incidents.length){
-  const table=add(el("issues"),"table"),head=add(table,"tr");
-  for(const title of ["Time","Device","Event","Detail"])add(head,"th",title);
-  for(const {kind,data} of incidents){
-    const row=add(table,"tr");
-    const btn=add(add(row,"td"),"button",numeric(data.time_s,"s",3));
-    btn.onclick=()=>selectTime(data.time_s);
-    add(row,"td",data.device);
-    add(row,"td",kind,kind==="recovered"?"":"warn");
-    add(row,"td",data.reason ? numeric(data.target_deg,"°")+"  "+data.reason : data.code+" · "+data.detail);
+  times = all.size ? [...all].sort((a,b)=>a-b) : [0];
+  start = times[0];
+  duration = times.at(-1)-start || 1;
+  scrub.max = times.length-1;
+  scrub.value = following ? scrub.max : Math.max(0,times.indexOf(stamp));
+  plots = [];
+  for (const id of ["legend","cards","graphs","issues"]) el(id).replaceChildren();
+  const [name,unit,keys] = channels[channel.selectedIndex];
+  const styles = keys.map((key,i)=>keys.length === 1 ?
+    {key,label:name,color:colors[0]} :
+    {key,label:labels[i],color:colors[2-i],width:[5,3,2.5][i],step:i<2,dash:i===1?"6 6":null});
+  for (const s of styles) add(el("legend"),"span",s.label).style.setProperty("--color",s.color);
+  for (const [device,stats] of Object.entries(summary.motors)) {
+    const rows = samples.filter(r=>r.device===device);
+    const card = add(el("cards"),"section");
+    const head = add(card,"div",null,"row"), title = add(head,"div",null,"device");
+    add(title,"h3",device);
+    if (rows.length) add(title,"span","ID "+rows[0].servo_id,"tag");
+    const faults = stats.events.fault||0;
+    add(head,"small",stats.samples+" readings  ·  "+faults+" total fault"+(faults===1?"":"s"),faults?"warn":"");
+    draw(card,styles.map(s=>({...s,points:rows.map(r=>[r.time_s,r[s.key]])})),unit,rows);
+    const metrics = add(card,"div",null,"metrics");
+    for (const [label,v] of [["Angle RMSE",stats.rmse_deg],["Median |error|",stats.median_abs_error_deg],["Peak |error|",stats.peak_abs_error_deg]]) {
+      const cell=add(metrics,"div");
+      add(cell,"small",label);
+      add(cell,"b",fmt(v,"°",3));
+    }
   }
-}else add(el("issues"),"p","No incidents recorded.");
-draw();
+  el("graphTitle").hidden = !graphs.length;
+  for (const graph of graphs) {
+    const card = add(el("graphs"),"section"), head = add(card,"div",null,"row");
+    add(head,"h3",graph.name);
+    if (graph.unit) add(head,"span",graph.unit,"tag");
+    const traces = Object.entries(graph.series).map(([label,points],i)=>({
+      label,points:limit?points.filter(([t])=>t>=cutoff):points,color:colors[i%colors.length]
+    }));
+    draw(card,traces,graph.unit);
+  }
+  if (incidents.length) {
+    const table = add(el("issues"),"table"), head = add(table,"tr");
+    for (const title of ["Time","Device","Event","Detail"]) add(head,"th",title);
+    for (const {kind,data} of incidents) {
+      const row = add(table,"tr"), stamp = fmt(data.time_s,"s",3);
+      if (data.time_s >= cutoff) add(add(row,"td"),"button",stamp).onclick=()=>selectTime(data.time_s);
+      else add(row,"td",stamp);
+      add(row,"td",data.device);
+      add(row,"td",kind,kind==="recovered"?"":"warn");
+      add(row,"td",data.reason ? fmt(data.target_deg,"°")+"  "+data.reason : data.code+" · "+data.detail);
+    }
+  } else add(el("issues"),"p","No incidents recorded.");
+  update();
+}
+scrub.oninput = () => { following=false; update(); };
+channel.onchange = () => render(shown);
+follow.onclick = () => {
+  if (following && latest?.summary.status === "running") {
+    following = false;
+    update();
+  } else {
+    following = true;
+    render(latest);
+  }
+};
+function showStatus() {
+  const {status,exception} = latest.summary;
+  el("status").textContent = status==="running" ? "Live" : status+(exception?" · "+exception:"");
+  el("status").className = exception ? "warn" : "";
+}
+async function refresh() {
+  try {
+    const response = await fetch("/data",{cache:"no-store"});
+    if (!response.ok) throw new Error("No data");
+    latest = await response.json();
+  } catch {
+    el("status").textContent = "Disconnected";
+    el("status").className = "warn";
+    el("scope").textContent = "Showing the last received data. Check the terminal for the saved report.";
+    return;
+  }
+  if (latest) {
+    showStatus();
+    if (following || !shown) render(latest);
+    else update();
+    if (latest.summary.status !== "running") return;
+  }
+  setTimeout(refresh,200);
+}
+if (live) refresh();
+else { showStatus(); render(latest); }
 </script>
+</body>
 </html>

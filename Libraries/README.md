@@ -26,11 +26,28 @@ In your own file, import `record_run` from `microban_control` and wrap your exis
 | `events.jsonl` | One event per line, flushed during the run. Includes reads, accepted writes, limits, faults, recovery and any attached encoder or IMU samples |
 | `samples.csv` | One row per fresh servo reading, including time, actual sample interval, active goal, command, angle, error, ticks, speed, voltage, current, temperature, load, status and active faults |
 | `summary.json` | Sample counts, per-motor tracking errors, peaks, timing, event counts and completion status |
+| `graphs.json` | Full history of custom plots with name, unit and named series of `[time_s, value]` points |
 | `report.html` | Offline plots and incident times. Keep the sibling files for the download links |
 
 A control tick reads feedback before writing its next command. A CSV reading uses the goal and acknowledged command already active at that time. An initial reading without a command has blank goal and error. Signed error is **goal minus measured angle** in degrees. Statistics include all commanded samples, even during a fault. For a controller's exact input and output in one record, inspect `commanded` events for `sample_time_s`, `measured_deg`, `goal_deg`, `target_deg` (output), `dt_s` and `controller`.
 
 Use this for short offline runs. Samples are held in memory until the context exits, including during usual Python exceptions. A forced process kill can leave just the setup and partial event journal. Completion means the recording context exited normally. Check the incident list separately. The logger never stops a servo. Keep shutdown in your own `finally` block.
+
+## Timestamped graphs
+
+Each runtime owns a [Graphs](microban_control/graph.py) registry. Create a graph once during system setup. It holds one unit and any number of named series. A device signal supplies the timestamp automatically through `plot`. This example overlays every servo at its native sample rate.
+
+```python
+angles = runtime.graphs.create_graph("Joint angles", unit="°")
+for motor in ctx.motors:
+    angles.plot(motor.sampled, lambda sample: sample.position_deg, series=motor.name)
+```
+
+For arbitrary calculations, call `angles.add_value(time_s, value, series="Estimate")` from a listener. Use the device clock in seconds. Each series accepts finite values and nondecreasing times. The cursor uses the last value at or before the selected time, including the last of any equal timestamps. Skip unavailable readings. A blank command error before the first accepted target is expected.
+
+The runtime disconnects graph bindings on exit. To stop early, disconnect the connection returned by `plot`. For a standalone loop, import `Graphs` from `microban_control`, create `graphs = Graphs()`, pass `graphs=graphs` to `record_run` and call `graphs.close()` in your own `finally`. Use `graphs.snapshot()` for independent copies or `graphs.snapshot(tail=100)` for the last 100 points per series.
+
+The [live viewer](../README.md#watch-telemetry-live) refreshes about five times per second. It reads a rolling copy, while the recorder keeps all samples. Live mode paces the simulated clock against wall time. The normal launch runs as fast as possible. Both keep the same simulated timestamps. This is a short-run, in-memory tool. The viewer cannot issue commands.
 
 ## A single servo
 

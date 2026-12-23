@@ -4,6 +4,7 @@ from .actuator import Actuator, CommandRejected
 from .bus import ServoBus
 from .config import ServoConfig
 from .controller import ControlLoop, DeviceGroup, PIDLoop
+from .dashboard import LiveDashboard
 from .device import Device, EventSource
 from .events import (
     ActuatorState,
@@ -19,6 +20,7 @@ from .events import (
     Rejection,
     ServoState,
 )
+from .graph import Graph, Graphs
 from .profiles import (
     C018,
     PRACTICE,
@@ -84,6 +86,9 @@ __all__ = [
     "SimTransport",
     "VirtualServo",
     "record_run",
+    "Graph",
+    "Graphs",
+    "LiveDashboard",
     "EventLog",
     "JointTrace",
     "Transport",

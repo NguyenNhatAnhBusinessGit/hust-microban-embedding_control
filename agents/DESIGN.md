@@ -10,10 +10,12 @@ This is the design contract for the offline Python workspace. See the [agent wor
 | --- | --- | --- |
 | Launch | [main.py](../main.py) | Choose the clock, initialization package, systems package, duration and output root. |
 | Construct the robot | [Workspace/Init/robot.py](../Workspace/Init/robot.py) | Build one bus, uniquely named devices and the context for this run. Choose profiles and calibration. |
-| Share observations | [RobotContext](../CoreService/context.py) | Read both motors once per frame, update sensors and check health. Pass the context into each system. |
+| Share observations | [RobotContext](../CoreService/context.py) | Read every registered motor once per frame, update sensors and check health. Pass the context into each system. |
 | Schedule and stop | [RobotRuntime](../CoreService/runtime.py) and [Scheduler](../CoreService/scheduler.py) | Register callbacks, order phases, stage writes, stop devices and release subscriptions. |
 | Control a joint | [control.py](../Workspace/Systems/control.py) | Give each joint an independent controller. Its `step` owns the control math and any controller memory. Its `setup` wires the objects to the clock. |
 | Observe a joint | [telemetry.py](../Workspace/Systems/telemetry.py) | Subscribe to device events or display a cached sample. Keep display code separate from control decisions. |
+| Plot a signal | [Graphs](../Libraries/microban_control/graph.py) | One registry per runtime. Give each graph a unique name and a unit. Bind timestamped signals in setup. The runtime disconnects plot bindings on exit. |
+| View a live run | [LiveDashboard](../Libraries/microban_control/dashboard.py) | The launch context owns the optional loopback server. It reads recorder snapshots at display rate and closes after the final report. |
 | Device behavior | [Device](../Libraries/microban_control/device.py), [Actuator](../Libraries/microban_control/actuator.py) and [STS3215](../Libraries/microban_control/servo.py) | Device owns sample freshness and faults. Actuator checks motion requests. The model driver converts units and handles registers. |
 | Transport | [ServoBus](../Libraries/microban_control/bus.py) | Own request serialization and ID claims. Keep packet and register details behind the driver. |
 | Run evidence | [record_run](../Libraries/microban_control/runlog.py) | Listen to existing device events and write the journal, CSV, summary and HTML report. |
@@ -28,6 +30,10 @@ Keep dependencies flowing from workspace scripts into services and libraries. Th
 4. The runtime stages at most one target per motor. A duplicate writer, rejected target, failed mandatory callback or stop request before dispatch cancels that tick's pending writes. After the health recheck, bus writes happen sequentially. If a later write fails, a previous command may already be active.
 5. An acknowledged write emits `commanded`. Observers see the frame sampled before dispatch. The simulation clock advances. A later sample can confirm arrival. Preserve this ordering in logs and new systems.
 6. After a normal run the runtime reads one final frame. On exit it attempts a stop on each motor, fires `on_shutdown`, closes devices and releases scheduled work. A stop acknowledgement cannot prove a mechanical brake.
+
+Add extra simulated servos through `EXTRA_SERVOS` in the initializer. Each device participates in `ctx.motors`, health checks, recording and shutdown. Resolve a named extra once via `ctx.motor(name)`. Command it only through its own scheduled controller. Keep passive registrations free of implicit target writes.
+
+The [viewer](../Libraries/microban_control/report.html) uses the same payload for rolling snapshots and saved reports. Preserve the device timestamp for each graph point. Keep raw, timestamped custom traces in `graphs.json`. Live mode adds wall-clock pacing to the existing tick loop. The HTTP worker only reads copies and has no control endpoint. Never poll a device or schedule a control update to service a viewer request.
 
 ### Pick the right callback
 
