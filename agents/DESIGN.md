@@ -38,6 +38,8 @@ The [viewer](../Libraries/microban_control/report.html) uses the same payload fo
 
 Keep native MuJoCo imports behind the optional desktop setup. The base launch and shared controllers must work without the extra. The bridge listens to `commanded` and `stopped`, verifies acknowledgements in `advance`, then reflects physics into cached virtual registers for the next read. Do not step from a signal, telemetry listener or controller. Keep the single owner of physics time even with several servos. Keep the two supported joints separate from full-body gait results. Run tests with and without the optional dependency when changing either path.
 
+The V1 viewer is an observer. Publish one snapshot after each completed integration interval. Keep the native model and data private to the display worker. Never block a tick on rendering. The optional desktop launcher runs only as a script entry point. Importing `control.py` must never spawn a process or open a window.
+
 ### Pick the right callback
 
 | Need | API | Failure behavior |

@@ -12,6 +12,17 @@
       "justMyCode": true
     },
     {
+      "name": "embedding_control • Full V1 in 3D + live telemetry",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "args": ["--viewer"],
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
       "name": "embedding_control • MuJoCo + live telemetry",
       "type": "debugpy",
       "request": "launch",

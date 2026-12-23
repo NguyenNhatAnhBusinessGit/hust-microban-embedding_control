@@ -23,6 +23,30 @@ Use `setup_mujoco(model="path/to/model.xml", delay_ms=20)` with a trusted MJCF f
 
 The position API takes joint degrees and returns signed degrees and degrees per second. The solver uses radians, seconds and N·m internally. Each controlled joint must be a named hinge with one bidirectional, unit-gear torque motor. The adapter resolves the actuator and state addresses by joint identity. It rejects position actuators to avoid applying two position controllers. The full model may have additional degrees of freedom. Unbound motors are passive.
 
+## Passive 3D viewer
+
+To launch the [full V1 workspace](../../README.md#view-v1-in-3d) from a Python shell in the checkout root, run
+
+```python
+from microban_sim import open_interface
+
+session = open_interface(seconds=30)
+```
+
+This returns a child process immediately. The child loads the current control system and runs live telemetry. Pass `workspace="path/to/embedding_control"` when starting elsewhere. Call it once outside your controller. Never spawn it in a system's `setup` or update callback.
+
+If you already own a MuJoCo simulation with visual geometry, call `window = sim.open_viewer()` once. It returns immediately. The worker displays a copy of the latest completed physics state and owns its own model and data. There is no call to `sync()` in your control code. Optional `window.wait_ready()` is a startup barrier before a short run. Read `window.closed` or `window.shown_s` to check display status. The low-level API leaves pacing and stopping to your script. The workspace command paces the loop, watches for window closure and closes the viewer on shutdown.
+
+`setup_mujoco()` loads the two-hinge fixture without visual geometry. `setup_mujoco(supported_v1=True)` loads the same [packaged V1 scene](mujoco/v1/assembled.xml) as `--viewer`. The engine fixes the pelvis only in memory and preserves parent-child collision filtering between the pelvis and hip yokes. The workspace drives the remaining ten hinges toward neutral and plots the two selected actuators. `mujoco.json` lists these holds, the support height and the joint statistics. For a different trusted V1 assembly, pass `--model path/to/assembled.xml` to `main.py --viewer` or `model=...` to the Python API. Keep its relative mesh folders intact.
+
+The simulated knee uses a 1° arrival tolerance in both MuJoCo workspace modes. Its 30° step settles about 0.6° short under gravity. The two-second timeout, reported errors, joint limits and the default lightweight simulator's 0.5° tolerance are unchanged.
+
+### Model provenance
+
+The team's STS3215 V1 assembly includes 24 external STL files and 10 inline collision meshes. Packaging changed only the XML `meshdir` to `.`. The [manifest](mujoco/v1/manifest.json) records the original XML hash and the packaged file hashes. Run `python -m unittest tests.test_mujoco` to check the files and, with the extra installed, the supported pose and controller.
+
+Reference design and model data from [Rhoban/microban](https://github.com/Rhoban/microban/tree/d0a128d180ecfce69eaaf31b295a0fce31280bfd), copyright © 2026 Marc Duclusaud. See the [upstream license and attribution](mujoco/v1/Rhoban-LICENSE). The V1 team adapted the lower body for STS3215 servos and revised the assembled inertias and foot collision geometry.
+
 ## Keep the same embedding code
 
 ```text

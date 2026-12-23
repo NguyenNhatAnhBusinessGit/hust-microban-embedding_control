@@ -1,5 +1,12 @@
 # Update log
 
+## 0.6.0 · 2026-12-23 · Full V1 viewer and live telemetry
+
+- Running `Workspace/Systems/control.py` directly or calling `microban_sim.open_interface()` launches a separate 3D session and live telemetry. `main.py --viewer` stays attached to the run.
+- The [home setup](README.md#view-v1-in-3d) now works from one checkout. The packaged V1 scene includes 12 actuators, 24 STL files, 10 embedded meshes, source credits and checksums. The base install still needs no MuJoCo runtime.
+- `sim.open_viewer()` mirrors the latest completed pose on a separate display thread. In the starter session the pelvis is supported, the right knee and left ankle follow commands and the other ten joints target neutral. Closing the 3D window finishes the run and saves the report.
+- The simulated V1 knee uses the lab's 1° arrival criterion under gravity. The reported tracking error stays visible. Metadata records the support height and the joints held at zero.
+
 ## 0.5.0 · 2026-12-23 · Optional MuJoCo bench
 
 - Run the existing controller with `python main.py --mujoco --live`. The default launch and base installation stay independent of the native engine.

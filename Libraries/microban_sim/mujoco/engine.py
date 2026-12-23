@@ -22,6 +22,8 @@ from microban_signals import Signal
 if TYPE_CHECKING:
     import mujoco as mj
 
+    from .viewer import ViewerWindow
+
 # Frozen V1 candidate and torque-speed assumptions, not measured firmware gains.
 KP_NM_RAD = 16.75821560988684
 KD_NM_S_RAD = 0.131330825597514
@@ -59,7 +61,9 @@ class _Drive:
 class MuJoCoSimulation:
     """Named hinge control in degrees. Native model/data access uses SI units."""
 
-    def __init__(self, model: str | Path | None, *, delay_ms: int) -> None:
+    def __init__(
+        self, model: str | Path | None, *, delay_ms: int, supported_v1: bool = False
+    ) -> None:
         try:
             import mujoco as mj
         except ImportError as exc:
@@ -68,6 +72,15 @@ class MuJoCoSimulation:
             ) from exc
         integer(delay_ms, 0, 1000)
         self._mj = mj
+        self._viewer: ViewerWindow | None = None
+        self._supported = supported_v1
+        if supported_v1 and model is None:
+            model = Path(__file__).resolve().parent / "v1" / "assembled.xml"
+            if not model.is_file():
+                raise FileNotFoundError(
+                    "Missing bundled V1 model. Pull the full checkout and reinstall "
+                    'with python -m pip install -e ".[mujoco]" or pass --model PATH.'
+                )
         if model is None:
             xml = files(__package__).joinpath("bench.xml").read_bytes()
             self._model = mj.MjModel.from_xml_string(xml.decode("utf-8"))
@@ -75,7 +88,24 @@ class MuJoCoSimulation:
         else:
             path = Path(model).resolve()
             xml = path.read_bytes()
-            self._model = mj.MjModel.from_xml_path(str(path))
+            if supported_v1:
+                # Compile a temporary fixture. Retain all 12 hinges, meshes and actuators.
+                spec = mj.MjSpec.from_file(str(path))
+                root = spec.joint("pelvis_freejoint")
+                pelvis = spec.body("Pelvis")
+                if root is None or pelvis is None or root.type != mj.mjtJoint.mjJNT_FREE:
+                    raise ValueError("Expected the assembled V1 model with its free pelvis")
+                spec.delete(root)
+                pelvis.pos[2] = 0.35
+                # Fixing a body to the world removes MuJoCo's automatic filtering
+                # of its parent/child collisions. Preserve the two original pairs.
+                for side in ("R", "L"):
+                    spec.add_exclude(bodyname1="Pelvis", bodyname2=f"{side}_HipYoke")
+                self._model = spec.compile()
+                if self._model.nu != 12 or self._model.nq != 12:
+                    raise ValueError("Expected the 12-joint V1 lower body")
+            else:
+                self._model = mj.MjModel.from_xml_path(str(path))
             self._name = path.name
         self._sha = hashlib.sha256(xml).hexdigest()
         self._data = mj.MjData(self._model)
@@ -85,6 +115,18 @@ class MuJoCoSimulation:
         self._busy = False
         self.stepped = Signal[DriveSample]()
         mj.mj_forward(self._model, self._data)
+
+    def open_viewer(self) -> ViewerWindow:
+        """Return immediately. A passive viewer displays copies of completed frames."""
+        from .viewer import ViewerWindow
+
+        if self.stepped.destroyed:
+            raise RuntimeError("Simulation is closed")
+        if not self._model.ngeom:
+            raise ValueError("This model has no visual geometry. Run main.py --viewer for V1.")
+        if self._viewer is None or self._viewer.closed:
+            self._viewer = ViewerWindow(self._model, self._data)
+        return self._viewer
 
     def get_model(self) -> mj.MjModel:
         return self._model
@@ -206,6 +248,8 @@ class MuJoCoSimulation:
                 self._mj.mj_step(self._model, self._data)
             if self._data.warning.number.any():
                 raise RuntimeError("MuJoCo reported a numerical warning")
+            if self._viewer is not None:
+                self._viewer.publish(self._data)
             for name, previous in before.items():
                 drive = self._drives[name]
                 self.stepped.fire(
@@ -229,6 +273,10 @@ class MuJoCoSimulation:
             "engine": "mujoco",
             "version": self._mj.__version__,
             "model": self._name,
+            "supported_v1": self._supported,
+            "pelvis_height_m": 0.35 if self._supported else None,
+            "actuators": int(self._model.nu),
+            "meshes": int(self._model.nmesh),
             "xml_sha256": self._sha,
             "timestep_s": self._dt,
             "delay_ms": self._lag * self._dt * 1000,
@@ -246,6 +294,8 @@ class MuJoCoSimulation:
         }
 
     def close(self) -> None:
+        if self._viewer is not None:
+            self._viewer.close()
         for joint in self._drives:
             self.stop(joint)
         self.stepped.destroy()
@@ -262,6 +312,8 @@ class MuJoCoSimulation:
         self.close()
 
 
-def setup_mujoco(model: str | Path | None = None, *, delay_ms: int = 0) -> MuJoCoSimulation:
-    """Create one independent session using a trusted MJCF file or the packaged bench."""
-    return MuJoCoSimulation(model, delay_ms=delay_ms)
+def setup_mujoco(
+    model: str | Path | None = None, *, delay_ms: int = 0, supported_v1: bool = False
+) -> MuJoCoSimulation:
+    """Load a trusted MJCF or use the packaged bench (full V1 if supported_v1)."""
+    return MuJoCoSimulation(model, delay_ms=delay_ms, supported_v1=supported_v1)

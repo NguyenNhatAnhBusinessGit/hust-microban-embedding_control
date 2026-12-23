@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "embedding_control"
-version = "0.5.0"
+version = "0.6.0"
 description = "Typed actuators, sensor signals and offline STS3215 experiments"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -22,7 +22,14 @@ package-dir = {"" = "Libraries", "CoreService" = "CoreService"}
 [tool.setuptools.package-data]
 "*" = ["py.typed"]
 "microban_control" = ["report.html"]
-"microban_sim.mujoco" = ["*.xml"]
+"microban_sim.mujoco" = [
+    "*.xml",
+    "v1/assembled.xml",
+    "v1/manifest.json",
+    "v1/Rhoban-LICENSE",
+    "v1/visual_meshes/*.stl",
+    "v1/collision_meshes/*.stl",
+]
 
 [tool.mypy]
 python_version = "3.10"

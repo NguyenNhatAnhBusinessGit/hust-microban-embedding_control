@@ -4,7 +4,40 @@ Run a simulated knee and ankle from Python. Watch the goal, command and measured
 
 **Already set up?** Open [control.py](Workspace/Systems/control.py), change `KNEE_GOAL_DEG` from `30.0` to `20.0`, and press **F5** in [the VS Code workspace](embedding_control.code-workspace).
 
-**Testing at home?** Try the [MuJoCo bench](#run-the-controller-against-mujoco) with the existing control script. See the [update log](CHANGELOG.md) and [two-day lab](Libraries/microban_sim/LAB.md).
+**Testing at home?** Open [V1 in 3D](#view-v1-in-3d) or try the [two-joint MuJoCo bench](#run-the-controller-against-mujoco). See the [update log](CHANGELOG.md) and [two-day lab](Libraries/microban_sim/LAB.md).
+
+## View V1 in 3D
+
+**You only need this repository.** It includes the corrected V1 lower body, all 34 meshes and the two-servo controller. Use a Windows desktop with Git, Python 3.13, OpenGL graphics and a browser. The first install downloads Python dependencies. The viewer then runs offline.
+
+**First checkout** in PowerShell
+
+```powershell
+git clone https://github.com/NguyenNhatAnhBusinessGit/hust-microban-embedding_control.git
+cd hust-microban-embedding_control
+py -3.13 -m venv .venv
+```
+
+**Already have the project?** From your existing checkout on `main`, run `git pull --ff-only origin main` instead. Create `.venv` with the command above if you do not have one yet.
+
+**Install and launch** from the project root
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[mujoco]"
+.\.venv\Scripts\python.exe main.py --viewer
+```
+
+The native window and live browser plots show the same 30-second session. The teal right shin bends toward 30° and the purple left foot rolls toward 10°, then both hold. Close the MuJoCo window to finish early. The terminal prints a link to `runs/<run>/report.html`. If your browser does not open, use the printed `Live telemetry` URL.
+
+**For the next run**, change `KNEE_GOAL_DEG` or `ANKLE_GOAL_DEG` in [control.py](Workspace/Systems/control.py). Select **Full V1 in 3D + live telemetry** in [VS Code](embedding_control.code-workspace) and press **F5**, or use this shortcut to return to your prompt while the session runs.
+
+```powershell
+.\.venv\Scripts\python.exe Workspace\Systems\control.py
+```
+
+**Scope** — The pelvis is fixed 0.35 m above the floor. Your controller moves two joints while the other ten aim for zero. This exercises control and telemetry on the full V1 geometry. Walking and balance need a free pelvis and a gait controller.
+
+Add `--seconds 60` or `--delay-ms 20` to `main.py --viewer` to change the duration or command delay. If a machine lacks a working 3D display, use the [two-joint bench](#run-the-controller-against-mujoco). See [viewer behavior and model credits](Libraries/microban_sim/README.md#passive-3d-viewer) for custom models and the nonblocking Python API.
 
 ## Run your first experiment
 

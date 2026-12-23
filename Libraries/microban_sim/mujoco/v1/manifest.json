@@ -1,0 +1,31 @@
+{
+  "source": "Microban V1 assembled lower body",
+  "source_xml_sha256": "3eca3e70ac43c4dd7651c801af310e5307c09e0dd8cc8976c98eecf8f136ae11",
+  "sha256": {
+    "assembled.xml": "a3916083b2b8b92b68a15c99fd3d841d993197ff99bb17bd92d5476310b91eee",
+    "collision_meshes/L_AnkleBlock_col.stl": "126bbe3a459720eb93addf0b646d7091ea14c2a42947f48d92cf400c62c90eff",
+    "collision_meshes/L_Femur_col.stl": "0bab61110ef7713abe214905b45b6061c0a691a9ddab034c873423c19756b6ec",
+    "collision_meshes/L_HipBlock_col.stl": "ee5db86fb3de3d46146be775a4e999e0d2d299f04b3c1b905b7c1a2116a7222f",
+    "collision_meshes/L_HipYoke_col.stl": "551efcc7480001a27c20a9e6bbc5ce3f972da809d2153f5408b8877d7a4cdb0e",
+    "collision_meshes/L_Tibia_col.stl": "63b72a5ee7f51f8b25ba069c2e7654b143141bc7420dd3dcb409ea7581643a36",
+    "collision_meshes/Pelvis_col.stl": "7ee2d927e9683b76510e19afc7591ed23b6634648eb258da6ffaf0954173d46d",
+    "collision_meshes/R_AnkleBlock_col.stl": "126bbe3a459720eb93addf0b646d7091ea14c2a42947f48d92cf400c62c90eff",
+    "collision_meshes/R_Femur_col.stl": "0bab61110ef7713abe214905b45b6061c0a691a9ddab034c873423c19756b6ec",
+    "collision_meshes/R_HipBlock_col.stl": "ee5db86fb3de3d46146be775a4e999e0d2d299f04b3c1b905b7c1a2116a7222f",
+    "collision_meshes/R_HipYoke_col.stl": "f8ceeebab289b2fd50ff884caa2a48ed16440a0073a8846c862c32c4d44fdf46",
+    "collision_meshes/R_Tibia_col.stl": "63b72a5ee7f51f8b25ba069c2e7654b143141bc7420dd3dcb409ea7581643a36",
+    "visual_meshes/L_AnkleBlock_vis.stl": "82790014e1f2ad614480930bb5ce6c9022fcc5bbb214fb8d145ddc9b6f5c166c",
+    "visual_meshes/L_Femur_vis.stl": "5b211df6d5e52cda4bc77b08730bc8ea8c59de4b9c23faace76eb771dfcb5913",
+    "visual_meshes/L_Foot_vis.stl": "d24c0d13fa4e084d63e5873831f768e53f758f3445a9a811d6ef8d35f098ff78",
+    "visual_meshes/L_HipBlock_vis.stl": "403f797251e120840ff2cc12bd87200a84217f11585c1685d547e5401c8abd9a",
+    "visual_meshes/L_HipYoke_vis.stl": "966a54132715604b71d0610aa9ce2b7933930f73cdd65134e6da256398462fb8",
+    "visual_meshes/L_Tibia_vis.stl": "b4e3240830047fa570d986693e5bafbb931ad346a93b5dd7eb3504a0e07ded67",
+    "visual_meshes/Pelvis_vis.stl": "266b9d1653da3d3d6d8060fe1cdd435fcf6d71623ac6f82eacee7c898fbe9208",
+    "visual_meshes/R_AnkleBlock_vis.stl": "2b4398e32dec3b9d86b830f5b496b9d192ccfe5ef17f779ac888238bd82f6c8e",
+    "visual_meshes/R_Femur_vis.stl": "5b211df6d5e52cda4bc77b08730bc8ea8c59de4b9c23faace76eb771dfcb5913",
+    "visual_meshes/R_Foot_vis.stl": "d99cee8a5bc214460bc3ac9849698edd0837b04df880d50fd9516e3ff116773d",
+    "visual_meshes/R_HipBlock_vis.stl": "52fca49ed1fc1e0573edd1f29b6a44b5564947d9c5b036d3882b60c494e3621f",
+    "visual_meshes/R_HipYoke_vis.stl": "bf32e8dfe0efa9683a578ce712fb2a60191d4f2b2cd0e9b3500a988c8d32907e",
+    "visual_meshes/R_Tibia_vis.stl": "32befb18ce01de765515bb6c437a7d1e9c11aa6735cf94336900103226d87244"
+  }
+}

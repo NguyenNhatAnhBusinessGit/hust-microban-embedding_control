@@ -25,3 +25,13 @@ def setup(ctx: RobotContext, runtime: RobotRuntime) -> None:
         ctx.ankle.step_control(ankle, goal_deg=ANKLE_GOAL_DEG, dt_s=dt_s)
 
     runtime.connect_control(update, hz=50)
+
+
+if __name__ == "__main__":
+    # Direct Play in the editor starts a separate session. Normal discovery only
+    # registers setup() and never launches a second runtime.
+    from pathlib import Path
+
+    from microban_sim import open_interface
+
+    open_interface(workspace=Path(__file__).resolve().parents[2])

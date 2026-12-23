@@ -2,27 +2,56 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import subprocess
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from contextlib import redirect_stdout
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from microban_control import STS3215, V1_RIGHT_KNEE, CommandRejected, ServoBus, ServoConfig
-from microban_sim import DriveSample, MuJoCoTransport, setup_mujoco
+from microban_sim import DriveSample, MuJoCoTransport, open_interface, setup_mujoco
 
 from CoreService import RobotRuntime
 from Workspace.Init.mujoco_bench import mujoco_bench
 
 KNEE = "R_J4_Knee_Pitch"
 ANKLE = "L_J6_Ankle_Roll"
+V1 = Path(__file__).resolve().parents[1] / "Libraries/microban_sim/mujoco/v1/assembled.xml"
 
 
 class IsolationTests(unittest.TestCase):
+    def test_v1_bundle_is_complete_without_an_external_checkout(self) -> None:
+        scene = ET.parse(V1)
+        compiler = scene.find("compiler")
+        assert compiler is not None
+        self.assertEqual(compiler.get("meshdir"), ".")
+        files = {node.attrib["file"] for node in scene.findall(".//*[@file]")}
+        self.assertEqual(len(files), 24)
+        hashes = json.loads((V1.parent / "manifest.json").read_text())["sha256"]
+        self.assertEqual(set(hashes), files | {V1.name})
+        for name, expected in hashes.items():
+            with self.subTest(asset=name):
+                path = (V1.parent / name).resolve()
+                self.assertTrue(path.is_relative_to(V1.parent))
+                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected)
+
+    def test_interface_returns_child_without_waiting(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        with patch("microban_sim.launcher.subprocess.Popen") as spawn:
+            child = open_interface(workspace=root, seconds=12)
+            self.assertIs(child, spawn.return_value)
+            spawn.assert_called_once_with(
+                [sys.executable, "-u", "main.py", "--viewer", "--seconds", "12"], cwd=root
+            )
+            spawn.return_value.wait.assert_not_called()
+
     def test_default_workspace_never_imports_desktop_backend(self) -> None:
         script = """
 import sys, tempfile
@@ -54,6 +83,36 @@ else:
 
 @unittest.skipUnless(find_spec("mujoco"), "Install the mujoco extra for desktop physics")
 class SimulationTests(unittest.TestCase):
+    def test_long_bench_step_preserves_error_and_default_policy(self) -> None:
+        runtime = RobotRuntime()
+        runtime.load_systems("Workspace.Systems")
+        with TemporaryDirectory() as tmp, mujoco_bench(runtime), redirect_stdout(io.StringIO()):
+            folder = runtime.start(seconds=3, root=Path(tmp))
+            stats = json.loads((folder / "summary.json").read_text())["motors"]["knee"]
+            self.assertEqual(stats["faulted_samples"], 0)
+            self.assertGreater(abs(stats["final_error_deg"]), 0.5)
+            self.assertLess(abs(stats["final_error_deg"]), 1)
+            self.assertEqual(V1_RIGHT_KNEE.tolerance_deg, 0.5)
+
+    def test_supported_v1_contacts_and_pose(self) -> None:
+        runtime = RobotRuntime()
+        runtime.load_systems("Workspace.Systems")
+        with TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            with mujoco_bench(runtime, supported_v1=True) as sim:
+                self.assertEqual(sim.get_model().nu, 12)
+                self.assertEqual(sim.get_model().nmesh, 34)
+                self.assertEqual(sim.get_data().ncon, 0)
+                folder = runtime.start(seconds=3, root=Path(tmp))
+                self.assertAlmostEqual(sim.position_deg(KNEE), 30, delta=1)
+                self.assertAlmostEqual(sim.position_deg(ANKLE), 10, delta=1)
+                self.assertEqual(sim.get_data().ncon, 0)
+            info = json.loads((folder / "mujoco.json").read_text())
+            self.assertEqual(len(info["held_at_zero_deg"]), 10)
+            self.assertEqual(info["supported_v1"], True)
+            self.assertEqual(info["xml_sha256"], hashlib.sha256(V1.read_bytes()).hexdigest())
+        with setup_mujoco(V1) as original:
+            self.assertEqual(original.get_model().nq, 19)
+
     def test_named_hinges_and_independent_sessions(self) -> None:
         a, b = setup_mujoco(), setup_mujoco()
         self.addCleanup(b.close)
