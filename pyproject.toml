@@ -4,23 +4,25 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "embedding_control"
-version = "0.4.0"
+version = "0.5.0"
 description = "Typed actuators, sensor signals and offline STS3215 experiments"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
+mujoco = ["mujoco==3.3.7"]
 serial = ["pyserial==3.5"]
 dev = ["mypy>=1.14", "ruff>=0.9", "wheel", "setuptools>=77", "wasmtime>=30"]
 
 [tool.setuptools]
-packages = ["CoreService", "microban_control", "microban_signals", "objects", "utilities"]
+packages = ["CoreService", "microban_control", "microban_signals", "microban_sim", "microban_sim.mujoco", "objects", "utilities"]
 package-dir = {"" = "Libraries", "CoreService" = "CoreService"}
 
 [tool.setuptools.package-data]
 "*" = ["py.typed"]
 "microban_control" = ["report.html"]
+"microban_sim.mujoco" = ["*.xml"]
 
 [tool.mypy]
 python_version = "3.10"
@@ -28,6 +30,10 @@ strict = true
 mypy_path = "Libraries"
 files = ["CoreService", "Workspace", "Libraries", "main.py", "tests", "tools"]
 cache_dir = ".local/mypy"
+
+[[tool.mypy.overrides]]
+module = "mujoco.*"
+ignore_missing_imports = true
 
 [tool.pyright]
 typeCheckingMode = "strict"

@@ -4,6 +4,8 @@ Run a simulated knee and ankle from Python. Watch the goal, command and measured
 
 **Already set up?** Open [control.py](Workspace/Systems/control.py), change `KNEE_GOAL_DEG` from `30.0` to `20.0`, and press **F5** in [the VS Code workspace](embedding_control.code-workspace).
 
+**Testing at home?** Try the [MuJoCo bench](#run-the-controller-against-mujoco) with the existing control script. See the [update log](CHANGELOG.md) and [two-day lab](Libraries/microban_sim/LAB.md).
+
 ## Run your first experiment
 
 Use Python 3.10 or newer. These commands use Python 3.13 in PowerShell from the repository root.
@@ -17,6 +19,32 @@ py -3.13 -m venv .venv
 The default run covers five simulated seconds. The knee aims for 30° and the ankle for 10°. The terminal prints both positions twice per simulated second. Open the final **Report** link and drag the time slider to compare the two joints. Each run keeps its own folder under `runs/`.
 
 In VS Code, **F5** debugs the whole workspace and **Ctrl+Shift+B** runs it. Both launch [main.py](main.py). The files in `Workspace/Systems` register work when the application starts.
+
+## Run the controller against MuJoCo
+
+Use the optional desktop physics package to test the same STS3215 commands and signals on two independent supported joints. The default launch still uses the lightweight simulator. On a Pi, install the base project with `python -m pip install -e .` and omit the MuJoCo option. Both modes are offline.
+
+1. From the project root, use the virtual environment above. Install the optional dependency once.
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install -e ".[mujoco]"
+   ```
+
+2. Select **embedding_control • MuJoCo + live telemetry** in VS Code and press **F5**, or run
+
+   ```powershell
+   .\.venv\Scripts\python.exe main.py --mujoco --live --seconds 10
+   ```
+
+3. Click near the start of the graph. Compare the command, the delayed target and the measured response. The starter goals are knee 30° and ankle 10°. Open `runs/<run>/mujoco.json` for the first time each joint hit the torque cap and its total time at the cap.
+4. Change a goal in [control.py](Workspace/Systems/control.py) or repeat with an artificial 20 ms delay.
+
+   ```powershell
+   .\.venv\Scripts\python.exe main.py --mujoco --delay-ms 20 --seconds 1
+   .\.venv\Scripts\python.exe -m Workspace.Examples.mujoco_loop
+   ```
+
+The first command prints an offline report. The second runs a separate [low-level loop](Workspace/Examples/mujoco_loop.py) and prints a knee response to 15° then 5°. Leave the control and telemetry scripts independent of the physics engine. See [setup_mujoco, get_model and signal binding](Libraries/microban_sim/README.md) for custom models, timing and limits.
 
 ## Watch telemetry live
 

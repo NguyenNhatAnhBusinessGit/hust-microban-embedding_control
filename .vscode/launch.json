@@ -12,6 +12,17 @@
       "justMyCode": true
     },
     {
+      "name": "embedding_control • MuJoCo + live telemetry",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "args": ["--mujoco", "--live", "--seconds", "10"],
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
       "name": "embedding_control • Live telemetry",
       "type": "debugpy",
       "request": "launch",

@@ -18,6 +18,7 @@ This is the design contract for the offline Python workspace. See the [agent wor
 | View a live run | [LiveDashboard](../Libraries/microban_control/dashboard.py) | The launch context owns the optional loopback server. It reads recorder snapshots at display rate and closes after the final report. |
 | Device behavior | [Device](../Libraries/microban_control/device.py), [Actuator](../Libraries/microban_control/actuator.py) and [STS3215](../Libraries/microban_control/servo.py) | Device owns sample freshness and faults. Actuator checks motion requests. The model driver converts units and handles registers. |
 | Transport | [ServoBus](../Libraries/microban_control/bus.py) | Own request serialization and ID claims. Keep packet and register details behind the driver. |
+| Optional desktop physics | [MuJoCo initializer](../Workspace/Init/mujoco_bench.py) and [microban_sim](../Libraries/microban_sim/README.md) | Connect each motor once to a named hinge. Advance physics only via the transport. The initializer owns bindings, session metadata and teardown. |
 | Run evidence | [record_run](../Libraries/microban_control/runlog.py) | Listen to existing device events and write the journal, CSV, summary and HTML report. |
 
 Keep dependencies flowing from workspace scripts into services and libraries. The runtime discovers systems at startup. Libraries must be usable without importing the team's active workspace. Put reusable controller classes outside the auto-loaded systems directory. Keep math independent of I/O. Pass dependencies explicitly and avoid global mutable registries.
@@ -34,6 +35,8 @@ Keep dependencies flowing from workspace scripts into services and libraries. Th
 Add extra simulated servos through `EXTRA_SERVOS` in the initializer. Each device participates in `ctx.motors`, health checks, recording and shutdown. Resolve a named extra once via `ctx.motor(name)`. Command it only through its own scheduled controller. Keep passive registrations free of implicit target writes.
 
 The [viewer](../Libraries/microban_control/report.html) uses the same payload for rolling snapshots and saved reports. Preserve the device timestamp for each graph point. Keep raw, timestamped custom traces in `graphs.json`. Live mode adds wall-clock pacing to the existing tick loop. The HTTP worker only reads copies and has no control endpoint. Never poll a device or schedule a control update to service a viewer request.
+
+Keep native MuJoCo imports behind the optional desktop setup. The base launch and shared controllers must work without the extra. The bridge listens to `commanded` and `stopped`, verifies acknowledgements in `advance`, then reflects physics into cached virtual registers for the next read. Do not step from a signal, telemetry listener or controller. Keep the single owner of physics time even with several servos. Keep the two supported joints separate from full-body gait results. Run tests with and without the optional dependency when changing either path.
 
 ### Pick the right callback
 

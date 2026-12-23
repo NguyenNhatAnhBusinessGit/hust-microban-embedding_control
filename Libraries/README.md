@@ -4,6 +4,8 @@ A small Python library for experimenting with two virtual STS3215 servos, a sing
 
 ## Start in VS Code
 
+For the optional desktop backend, see [MuJoCo simulation and servo bindings](microban_sim/README.md). The base package can run without native simulation dependencies.
+
 For the normal workspace, follow the [first run](../README.md). The two examples below own their simulation clocks and run separately. Double-click [practice.cmd](../Workspace/Examples/practice.cmd) or run this from the project root.
 
 ```powershell

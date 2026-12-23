@@ -1,0 +1,267 @@
+"""One MuJoCo session. The caller supplies targets and advances simulation time.
+
+The stepped signal carries one observation per driven joint per step() call.
+Native dependencies are imported only when starting a desktop simulation.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from collections import deque
+from dataclasses import dataclass, field
+from importlib.resources import files
+from pathlib import Path
+from types import TracebackType
+from typing import TYPE_CHECKING
+
+from microban_control import C018
+from microban_control.profiles import finite, integer, positive
+from microban_signals import Signal
+
+if TYPE_CHECKING:
+    import mujoco as mj
+
+# Frozen V1 candidate and torque-speed assumptions, not measured firmware gains.
+KP_NM_RAD = 16.75821560988684
+KD_NM_S_RAD = 0.131330825597514
+NO_LOAD_RAD_S = 45 * math.pi / 30
+
+
+@dataclass(frozen=True, slots=True)
+class DriveSample:
+    joint: str
+    time_s: float
+    position_deg: float
+    speed_deg_s: float
+    target_deg: float | None
+    target_since_s: float | None
+    torque_nm: float
+    clipped_ms: float
+
+
+@dataclass(slots=True)
+class _Drive:
+    actuator: int
+    q: int
+    v: int
+    lo_deg: float
+    hi_deg: float
+    cap_nm: float
+    target: float | None = None
+    delayed: float | None = None
+    target_since_s: float | None = None
+    pending: deque[float] = field(default_factory=deque)
+    clipped: int = 0
+    first_clip_s: float | None = None
+
+
+class MuJoCoSimulation:
+    """Named hinge control in degrees. Native model/data access uses SI units."""
+
+    def __init__(self, model: str | Path | None, *, delay_ms: int) -> None:
+        try:
+            import mujoco as mj
+        except ImportError as exc:
+            raise ImportError(
+                'MuJoCo unavailable. Install with python -m pip install -e ".[mujoco]"'
+            ) from exc
+        integer(delay_ms, 0, 1000)
+        self._mj = mj
+        if model is None:
+            xml = files(__package__).joinpath("bench.xml").read_bytes()
+            self._model = mj.MjModel.from_xml_string(xml.decode("utf-8"))
+            self._name = "bench.xml"
+        else:
+            path = Path(model).resolve()
+            xml = path.read_bytes()
+            self._model = mj.MjModel.from_xml_path(str(path))
+            self._name = path.name
+        self._sha = hashlib.sha256(xml).hexdigest()
+        self._data = mj.MjData(self._model)
+        self._dt = float(self._model.opt.timestep)
+        self._lag = self._count(delay_ms / 1000)
+        self._drives: dict[str, _Drive] = {}
+        self._busy = False
+        self.stepped = Signal[DriveSample]()
+        mj.mj_forward(self._model, self._data)
+
+    def get_model(self) -> mj.MjModel:
+        return self._model
+
+    def get_data(self) -> mj.MjData:
+        return self._data
+
+    def now(self) -> float:
+        return float(self._data.time)
+
+    def _count(self, seconds: float) -> int:
+        count = round(seconds / self._dt)
+        if not math.isclose(count * self._dt, seconds, rel_tol=0, abs_tol=1e-12):
+            raise ValueError("Delay and runtime interval must be whole MuJoCo timesteps")
+        return count
+
+    def register_joint(self, joint: str) -> None:
+        """Resolve by name and actual qpos/dof addresses, independent of XML order."""
+        if joint in self._drives:
+            return
+        m, mj = self._model, self._mj
+        j = int(mj.mj_name2id(m, mj.mjtObj.mjOBJ_JOINT, joint))
+        if j < 0 or m.jnt_type[j] != mj.mjtJoint.mjJNT_HINGE:
+            raise ValueError(f"Expected a named hinge in {self._name}: {joint}")
+        ids = [
+            i
+            for i in range(m.nu)
+            if m.actuator_trntype[i] == mj.mjtTrn.mjTRN_JOINT and m.actuator_trnid[i, 0] == j
+        ]
+        if len(ids) != 1:
+            raise ValueError(f"{joint} requires one direct motor")
+        i = ids[0]
+        if (
+            m.actuator_gear[i, 0] != 1
+            or m.actuator_gainprm[i, 0] != 1
+            or m.actuator_gaintype[i] != mj.mjtGain.mjGAIN_FIXED
+            or m.actuator_biastype[i] != mj.mjtBias.mjBIAS_NONE
+            or m.actuator_dyntype[i] != mj.mjtDyn.mjDYN_NONE
+        ):
+            raise ValueError(f"{joint} requires a unit-gear torque motor")
+        cap = C018.rated_torque_nm
+        for limited, bounds in (
+            (m.actuator_ctrllimited[i], m.actuator_ctrlrange[i]),
+            (m.actuator_forcelimited[i], m.actuator_forcerange[i]),
+            (m.jnt_actfrclimited[j], m.jnt_actfrcrange[j]),
+        ):
+            if limited:
+                cap = min(cap, -float(bounds[0]), float(bounds[1]))
+        if cap <= 0:
+            raise ValueError(f"{joint} needs bidirectional torque")
+        lo, hi = (-math.inf, math.inf)
+        if m.jnt_limited[j]:
+            lo, hi = map(math.degrees, m.jnt_range[j])
+        self._drives[joint] = _Drive(i, int(m.jnt_qposadr[j]), int(m.jnt_dofadr[j]), lo, hi, cap)
+
+    def position_deg(self, joint: str) -> float:
+        self.register_joint(joint)
+        return math.degrees(self._data.qpos[self._drives[joint].q])
+
+    def speed_deg_s(self, joint: str) -> float:
+        self.register_joint(joint)
+        return math.degrees(self._data.qvel[self._drives[joint].v])
+
+    def set_target_deg(self, joint: str, angle: float) -> None:
+        """Hold an absolute joint angle until replaced or stopped."""
+        if self.stepped.destroyed:
+            raise RuntimeError("Simulation is closed")
+        finite(angle)
+        self.register_joint(joint)
+        drive = self._drives[joint]
+        if not drive.lo_deg <= angle <= drive.hi_deg:
+            raise ValueError(f"{joint} target outside model limits: {angle} degrees")
+        if drive.target is None:
+            drive.pending.extend([self.position_deg(joint)] * self._lag)
+        drive.target = angle
+
+    def stop(self, joint: str) -> None:
+        drive = self._drives[joint]
+        drive.target = drive.delayed = None
+        drive.target_since_s = None
+        drive.pending.clear()
+        self._data.ctrl[drive.actuator] = 0.0
+
+    def _integrate(self, drive: _Drive) -> None:
+        if drive.target is None:
+            return
+        drive.pending.append(drive.target)
+        delayed = drive.pending.popleft()
+        if drive.delayed != delayed:
+            drive.target_since_s = self.now()
+            drive.delayed = delayed
+        velocity = float(self._data.qvel[drive.v])
+        error = math.radians(delayed) - float(self._data.qpos[drive.q])
+        request = KP_NM_RAD * error - KD_NM_S_RAD * velocity
+        sign = (request > 0) - (request < 0)
+        factor = max(0.0, 1 - sign * velocity / NO_LOAD_RAD_S)
+        cap = min(drive.cap_nm, C018.stall_torque_nm * factor)
+        if abs(request) > cap:
+            drive.clipped += 1
+            if drive.first_clip_s is None:
+                drive.first_clip_s = self.now()
+        self._data.ctrl[drive.actuator] = max(-cap, min(cap, request))
+
+    def step(self, seconds: float | None = None) -> None:
+        """Advance one native step or a whole number of steps. No wall-clock sleep."""
+        if self._busy or self.stepped.destroyed:
+            raise RuntimeError("Cannot step a closed or already advancing simulation")
+        interval = self._dt if seconds is None else seconds
+        positive(interval)
+        count = self._count(interval)
+        if count < 1 or self._model.opt.timestep != self._dt:
+            raise ValueError("Use at least one step at the original timestep")
+        self._busy = True
+        try:
+            before = {name: d.clipped for name, d in self._drives.items()}
+            for _ in range(count):
+                for drive in self._drives.values():
+                    self._integrate(drive)
+                self._mj.mj_step(self._model, self._data)
+            if self._data.warning.number.any():
+                raise RuntimeError("MuJoCo reported a numerical warning")
+            for name, previous in before.items():
+                drive = self._drives[name]
+                self.stepped.fire(
+                    DriveSample(
+                        name,
+                        self.now(),
+                        self.position_deg(name),
+                        self.speed_deg_s(name),
+                        drive.delayed,
+                        drive.target_since_s,
+                        float(self._data.ctrl[drive.actuator]),
+                        (drive.clipped - previous) * self._dt * 1000,
+                    )
+                )
+        finally:
+            self._busy = False
+
+    def summary(self) -> dict[str, object]:
+        return {
+            "source": "simulation",
+            "engine": "mujoco",
+            "version": self._mj.__version__,
+            "model": self._name,
+            "xml_sha256": self._sha,
+            "timestep_s": self._dt,
+            "delay_ms": self._lag * self._dt * 1000,
+            "kp_nm_rad": KP_NM_RAD,
+            "kd_nm_s_rad": KD_NM_S_RAD,
+            "no_load_rad_s": NO_LOAD_RAD_S,
+            "rated_nm": C018.rated_torque_nm,
+            "stall_nm": C018.stall_torque_nm,
+            "elapsed_s": self.now(),
+            "joints": {
+                k: {"first_clip_s": d.first_clip_s, "clipped_s": d.clipped * self._dt}
+                for k, d in self._drives.items()
+            },
+            "electrical_model": None,
+        }
+
+    def close(self) -> None:
+        for joint in self._drives:
+            self.stop(joint)
+        self.stepped.destroy()
+
+    def __enter__(self) -> MuJoCoSimulation:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self.close()
+
+
+def setup_mujoco(model: str | Path | None = None, *, delay_ms: int = 0) -> MuJoCoSimulation:
+    """Create one independent session using a trusted MJCF file or the packaged bench."""
+    return MuJoCoSimulation(model, delay_ms=delay_ms)

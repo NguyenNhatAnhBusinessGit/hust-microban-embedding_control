@@ -1,0 +1,47 @@
+# MuJoCo at home
+
+[Run the workspace](../../README.md#run-the-controller-against-mujoco) · [Two-day lab](LAB.md) · [Low-level example](../../Workspace/Examples/mujoco_loop.py)
+
+The desktop extra is optional. The normal launch imports no native physics modules. Install only the base project on the Pi. This repository currently supplies simulation transports for the workspace. Physical servo communication requires its own driver and checks.
+
+## Use the model directly
+
+```python
+from microban_sim import setup_mujoco
+
+with setup_mujoco() as sim:
+    model = sim.get_model()
+    data = sim.get_data()
+    joint = "R_J4_Knee_Pitch"
+    sim.set_target_deg(joint, 15.0)
+    sim.step(0.02)
+    print(model.nu, data.time, sim.position_deg(joint))
+    sim.stop(joint)
+```
+
+Use `setup_mujoco(model="path/to/model.xml", delay_ms=20)` with a trusted MJCF file or omit the path for the [bundled bench](mujoco/bench.xml). Each call creates independent state. `get_model()` and `get_data()` return native MuJoCo objects. Treat them as read-only while the controller owns the run. `step()` advances one physics step. A duration must be a positive whole multiple of the model timestep. At 0.5 ms, 0.02 s is 40 physics steps.
+
+The position API takes joint degrees and returns signed degrees and degrees per second. The solver uses radians, seconds and N·m internally. Each controlled joint must be a named hinge with one bidirectional, unit-gear torque motor. The adapter resolves the actuator and state addresses by joint identity. It rejects position actuators to avoid applying two position controllers. The full model may have additional degrees of freedom. Unbound motors are passive.
+
+## Keep the same embedding code
+
+```text
+control.py  →  STS3215  →  acknowledged command  →  MuJoCoTransport
+    ↑                                                      ↓
+sampled  ←  next bus read  ←  virtual encoder  ←  MuJoCo physics
+```
+
+The [initializer](../../Workspace/Init/mujoco_bench.py) creates a physics session, supplies the alternate virtual transport to [robot.py](../../Workspace/Init/robot.py) and calls `bridge.sync_servo(motor)` once per motor before polling. The default joint name comes from the profile. For a custom name, pass `bridge.sync_servo(motor, "your_hinge")` instead. Match the joint range, direction and zero to the configuration. Every servo, including any entry in `EXTRA_SERVOS`, needs a distinct matching hinge. The supplied XML has two.
+
+For a standalone script, pass the bridge to `ServoBus`, pass `sim.now` as the servo clock, bind each servo, then call `bridge.advance(dt_s)` once after all commands and poll each motor for feedback. See [the runnable loop](../../Workspace/Examples/mujoco_loop.py). When using the workspace, `RobotRuntime` does that work. Do not call `sim.step()` or `bridge.advance()` inside workspace systems.
+
+- At 50 Hz the existing controller stages joint targets. On successful commit, the driver sends a quantized target and emits `commanded`. A rejection never stages a physics target.
+- On each 100 Hz tick the bridge checks all command acknowledgements, then advances the model once for the whole robot. A simulated stop discards pending delayed targets. The next read publishes position and speed through the existing `sampled` signal.
+- The observer `sim.stepped` emits a typed `DriveSample` for each registered joint at the end of the interval. `time_s` marks the feedback time, `target_since_s` marks when the delayed target took effect, `torque_nm` is the last substep's effort and `clipped_ms` sums clipping in that interval.
+- The live plots and saved report use the same signals. Use `mujoco.json` for full-rate clipping totals, the first clipping time, engine version, primary XML hash and timing. Record external mesh and include revisions separately for a custom model.
+
+## What the bench represents
+
+The model uses V1 assembled link inertias, joint losses, axes and ranges. The original XML hash is in the scene. The right knee carries the shin and rigidly attached distal assembly. The left ankle roll carries its own foot on a different fixed support. There is no floating pelvis, floor contact or balance controller. The supplied scene is a dynamics fixture without visual meshes. The live window is the telemetry dashboard.
+
+The assumed position loop uses the frozen V1 gains and the speed-dependent C018 torque cap. These estimates are uncalibrated. A delay postpones the target after a virtual acknowledgement. The IMU stays stationary. Ignore placeholder voltage, current, load and temperature values. A completed run can include torque clipping. Inspect the clipping graph even when there are zero reported faults.
