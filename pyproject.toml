@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "embedding_control"
-version = "0.6.0"
+version = "0.6.1"
 description = "Typed actuators, sensor signals and offline STS3215 experiments"
 readme = "README.md"
 requires-python = ">=3.10"

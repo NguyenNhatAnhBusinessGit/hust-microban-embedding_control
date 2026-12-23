@@ -2,13 +2,30 @@
 
 Run a simulated knee and ankle from Python. Watch the goal, command and measured angle in a browser as the control loop runs. You can do the whole exercise offline without a motor or a simulator account.
 
+## Start with one double-click
+
+Pull `main` or download and extract the [project ZIP](https://github.com/NguyenNhatAnhBusinessGit/hust-microban-embedding_control/archive/refs/heads/main.zip). Open the folder containing `main.py`. Double-click the file for your computer.
+
+| Computer | Open this file |
+| --- | --- |
+| Windows x64 | [Start V1.cmd](Start%20V1.cmd) |
+| Mac with Apple silicon or Intel | [Start V1.command](Start%20V1.command) |
+
+**First launch** needs internet. The shortcut creates or reuses this checkout's `.venv`, installs MuJoCo, serial support and the development tools, checks the 12 actuators and 34 meshes, then opens the 3D viewer and live telemetry. A new environment uses Python 3.13. If needed, the shortcut verifies a pinned [uv](https://docs.astral.sh/uv/guides/install-python/) download and uses it to get Python under `.local/`. Existing environments need 64-bit CPython 3.10–3.13.
+
+**Later runs** use the same file. Setup skips installation when the environment and dependency declarations are unchanged. You can work offline. Keep `.venv` and `.local` on the computer that created them. For the lightweight Pi setup use [the base install](#run-your-first-experiment).
+
+**Mac first run** — If Finder cannot execute the file, open Terminal in the project folder and run `bash "Start V1.command"`. If Apple command line tools are missing, run `xcode-select --install`, finish the installer and open the shortcut again. The project selects [MuJoCo's macOS launcher](https://mujoco.readthedocs.io/en/3.3.7/python.html#passive-viewer) for you.
+
+**Install without opening windows** — Use `& ".\Start V1.cmd" --install-only` in PowerShell or `bash "Start V1.command" --install-only` on a Mac. This also refreshes dependencies and repeats the model check. If a copied or incompatible `.venv` blocks startup, close Python, rename that folder and launch again.
+
 **Already set up?** Open [control.py](Workspace/Systems/control.py), change `KNEE_GOAL_DEG` from `30.0` to `20.0`, and press **F5** in [the VS Code workspace](embedding_control.code-workspace).
 
 **Testing at home?** Open [V1 in 3D](#view-v1-in-3d) or try the [two-joint MuJoCo bench](#run-the-controller-against-mujoco). See the [update log](CHANGELOG.md) and [two-day lab](Libraries/microban_sim/LAB.md).
 
 ## View V1 in 3D
 
-**You only need this repository.** It includes the corrected V1 lower body, all 34 meshes and the two-servo controller. Use a Windows desktop with Git, Python 3.13, OpenGL graphics and a browser. The first install downloads Python dependencies. The viewer then runs offline.
+The [desktop shortcut](#start-with-one-double-click) opens the full V1 lower body with the two-servo controller. Use a graphical desktop with OpenGL and a browser. For manual installation on Windows, follow the PowerShell steps below. On a Mac with the environment installed, use `.venv/bin/mjpython main.py --viewer`.
 
 **First checkout** in PowerShell
 

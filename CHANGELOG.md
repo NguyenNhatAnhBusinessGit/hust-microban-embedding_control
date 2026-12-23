@@ -1,5 +1,11 @@
 # Update log
 
+## 0.6.1 · 2026-12-23 · Desktop setup
+
+- Double-click [Start V1.cmd](Start%20V1.cmd) on Windows or [Start V1.command](Start%20V1.command) on macOS. Both [shortcuts](README.md#start-with-one-double-click) prepare a local Python environment, install all project extras and verify the bundled V1 model before launch.
+- Subsequent launches reuse the environment offline. Pass `--install-only` to refresh dependencies without opening the viewer.
+- Mac viewer launches use `mjpython`. The VS Code launch and test configurations now include macOS paths.
+
 ## 0.6.0 · 2026-12-23 · Full V1 viewer and live telemetry
 
 - Running `Workspace/Systems/control.py` directly or calling `microban_sim.open_interface()` launches a separate 3D session and live telemetry. `main.py --viewer` stays attached to the run.

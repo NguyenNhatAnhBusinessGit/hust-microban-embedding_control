@@ -1,6 +1,7 @@
 # Normalize source files across Windows, Linux and the Raspberry Pi.
 * text=auto eol=lf
 *.cmd text eol=crlf
+*.command text eol=lf
 *.bat text eol=crlf
 *.stl binary
 /Libraries/microban_sim/mujoco/v1/Rhoban-LICENSE -text -whitespace

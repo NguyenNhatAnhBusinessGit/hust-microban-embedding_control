@@ -9,6 +9,7 @@ This is the design contract for the offline Python workspace. See the [agent wor
 | Concern | Owner | Responsibility |
 | --- | --- | --- |
 | Launch | [main.py](../main.py) | Choose the clock, initialization package, systems package, duration and output root. |
+| Desktop setup | [desktop.py](../tools/desktop.py) | The platform shortcuts prepare Python. Only this explicit setup step installs dependencies into the local environment. Verify the supported V1 model before marking it ready. Keep network access out of imports, runtime and tests. |
 | Construct the robot | [Workspace/Init/robot.py](../Workspace/Init/robot.py) | Build one bus, uniquely named devices and the context for this run. Choose profiles and calibration. |
 | Share observations | [RobotContext](../CoreService/context.py) | Read every registered motor once per frame, update sensors and check health. Pass the context into each system. |
 | Schedule and stop | [RobotRuntime](../CoreService/runtime.py) and [Scheduler](../CoreService/scheduler.py) | Register callbacks, order phases, stage writes, stop devices and release subscriptions. |

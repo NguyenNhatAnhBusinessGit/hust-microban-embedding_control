@@ -3,6 +3,7 @@
   "tasks": [
     {
       "label": "embedding_control • Run Workspace",
+      "osx": { "command": "${workspaceFolder}/.venv/bin/python" },
       "type": "process",
       "command": "${workspaceFolder}/.venv/Scripts/python.exe",
       "args": [
@@ -19,6 +20,7 @@
     },
     {
       "label": "embedding_control • Run tests",
+      "osx": { "command": "${workspaceFolder}/.venv/bin/python" },
       "type": "process",
       "command": "${workspaceFolder}/.venv/Scripts/python.exe",
       "args": [

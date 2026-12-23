@@ -1,6 +1,8 @@
 """Run the workspace from VS Code with F5 or from the terminal with python main.py."""
 
 import argparse
+import os
+import sys
 import time
 import webbrowser
 from contextlib import ExitStack
@@ -9,6 +11,16 @@ from pathlib import Path
 from microban_control import LiveDashboard
 
 from CoreService import RobotRuntime
+
+
+def ensure_viewer_python() -> None:
+    """Re-enter the CLI once with MuJoCo's Cocoa launcher on macOS."""
+    if sys.platform != "darwin" or os.environ.get("MJPYTHON_BIN"):
+        return
+    launcher = Path(sys.executable).with_name("mjpython")
+    if not launcher.is_file():
+        raise FileNotFoundError("Missing mjpython. Run Start V1.command to install MuJoCo.")
+    os.execv(str(launcher), [str(launcher), *sys.argv])
 
 
 def main() -> None:
@@ -28,6 +40,10 @@ def main() -> None:
     parser.add_argument("--delay-ms", type=int, default=0, help="Simulated MuJoCo command delay")
     args = parser.parse_args()
     if args.viewer:
+        try:
+            ensure_viewer_python()
+        except OSError as exc:
+            parser.error(str(exc))
         args.mujoco = args.live = True
     if args.seconds is None:
         args.seconds = 30 if args.viewer else 5
