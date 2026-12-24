@@ -62,6 +62,12 @@ class DriveDynamics:
         self._history.clear()
         self._effective = None
 
+    def prime(self, target_deg: float, position_rad: float) -> None:
+        """Start with a command sent long ago, so nothing is still in the delay line."""
+        self.reset()
+        self._effective = math.degrees(position_rad)
+        self._history.extend([target_deg] * self.delay_steps)
+
     def step(
         self,
         target_deg: float,

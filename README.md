@@ -52,7 +52,7 @@ The native window and live browser plots show the same 30-second session. The te
 .\.venv\Scripts\python.exe Workspace\Systems\control.py
 ```
 
-**Scope** — The pelvis is fixed 0.35 m above the floor. Your controller moves two joints while the other ten aim for zero. This exercises control and telemetry on the full V1 geometry. Walking and balance need a free pelvis and a gait controller.
+**Scope** — The pelvis is fixed 0.35 m above the floor. Your controller moves two joints while the other ten aim for zero. This exercises control and telemetry on the full V1 geometry. Walking and balance need a [free pelvis](#replay-a-saved-run) and a gait controller.
 
 Add `--seconds 60` or `--delay-ms 20` to `main.py --viewer` to change the duration or command delay. If a machine lacks a working 3D display, use the [two-joint bench](#run-the-controller-against-mujoco). See [viewer behavior and model credits](Libraries/microban_sim/README.md#passive-3d-viewer) for custom models and the nonblocking Python API.
 
@@ -65,6 +65,22 @@ Add `--biped` to command both legs. This example gives every joint 15 ms of comm
 ```
 
 Edit the motion in [biped.py](Workspace/Systems/biped.py) and the per-joint values in the [default configuration](Workspace/Dictionaires/default_bipedal_configurations.json). See the [calibration guide](Libraries/equations/CALIBRATION.md) for the equations, units and limits. If Python cannot find `assemblies` after a pull, repeat the install command above once.
+
+## Replay a saved run
+
+Replay sends a run's saved commands to MuJoCo again and measures how far the simulated joints and body rotation are from the log. First record V1 standing on the floor. `--free-pelvis` drives all 12 joints and records a simulated IMU.
+
+```powershell
+.\.venv\Scripts\python.exe main.py --free-pelvis --delay-ms 15 --seconds 5
+```
+
+Then replay it with a different delay. Replace `RUN_ID` with the folder name from the **Report** link.
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.replay runs\RUN_ID --delay-ms 0
+```
+
+The terminal lists the mean and largest error of each joint. The new report overlays the measured and simulated motion. Leave out `--delay-ms 0` and the error is zero, because the replay then uses the values the run was recorded with. See the [replay guide](Libraries/microban_sim/README.md#replay-a-saved-run) for real robot logs, the Python API and the limits.
 
 ## Run your first experiment
 
@@ -209,6 +225,7 @@ The runtime reads the devices, checks their health, runs the controllers and sen
 | Change the 50 Hz control law or goals | [Workspace/Systems/control.py](Workspace/Systems/control.py) |
 | Command hips, knees and ankles on the full V1 | [Workspace/Systems/biped.py](Workspace/Systems/biped.py) |
 | Change latency, friction, damping or backlash | [Calibration guide](Libraries/equations/CALIBRATION.md) |
+| Compare a saved run with MuJoCo | [Replay a saved run](#replay-a-saved-run) |
 | Display measurements or listen for faults | [Workspace/Systems/telemetry.py](Workspace/Systems/telemetry.py) |
 | Run a standalone loop or simulate an overload | [Examples and logging](Libraries/README.md) |
 | Understand scheduling and device ownership | [Architecture](agents/DESIGN.md) |
@@ -220,4 +237,4 @@ Run `.\.venv\Scripts\python.exe -m unittest discover` or choose **embedding_cont
 
 For a run, inspect `report.html` for plots, `graphs.json` for custom series, `samples.csv` for readings and `events.jsonl` for individual decisions. The JSON files `profiles.json`, `runtime.json` and `summary.json` record settings, scheduling and results.
 
-All readings here are simulated. The external encoder mirrors the knee, the IMU is stationary and the load field does not measure shaft torque.
+All readings here are simulated. The external encoder mirrors the knee. The IMU is stationary except on the full V1 in MuJoCo, and the load field does not measure shaft torque.

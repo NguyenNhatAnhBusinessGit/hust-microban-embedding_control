@@ -29,6 +29,11 @@ if TYPE_CHECKING:
 # Frozen V1 candidate and torque-speed assumptions, not measured firmware gains.
 NO_LOAD_RAD_S = 45 * math.pi / 30
 
+# GY-BNO085 in the V1 CAD assembly, in the pelvis frame. The board is parallel to the
+# pelvis, so x is forward, y left and z up. The team has not confirmed the location.
+IMU_SITE = "imu"
+IMU_POSITION_M = (-0.0245, 0.0515, 0.0425)
+
 
 @dataclass(frozen=True, slots=True)
 class DriveSample:
@@ -66,7 +71,12 @@ class MuJoCoSimulation:
     """Named hinge control in degrees. Native model/data access uses SI units."""
 
     def __init__(
-        self, model: str | Path | None, *, delay_ms: int, supported_v1: bool = False
+        self,
+        model: str | Path | None,
+        *,
+        delay_ms: int,
+        supported_v1: bool = False,
+        free_v1: bool = False,
     ) -> None:
         try:
             import mujoco as mj
@@ -75,10 +85,14 @@ class MuJoCoSimulation:
                 'MuJoCo unavailable. Install with python -m pip install -e ".[mujoco]"'
             ) from exc
         integer(delay_ms, 0, 1000)
+        if supported_v1 and free_v1:
+            raise ValueError("Choose a supported or a free pelvis")
         self._mj = mj
         self._viewer: ViewerWindow | None = None
         self._supported = supported_v1
-        if supported_v1 and model is None:
+        self._free = free_v1
+        v1 = supported_v1 or free_v1
+        if v1 and model is None:
             model = Path(__file__).resolve().parent / "v1" / "assembled.xml"
             if not model.is_file():
                 raise FileNotFoundError(
@@ -92,27 +106,32 @@ class MuJoCoSimulation:
         else:
             path = Path(model).resolve()
             xml = path.read_bytes()
-            if supported_v1:
-                # Compile a temporary fixture. Retain all 12 hinges, meshes and actuators.
+            if v1:
+                # Compile in memory. Retain all 12 hinges, meshes and actuators.
                 spec = mj.MjSpec.from_file(str(path))
                 root = spec.joint("pelvis_freejoint")
                 pelvis = spec.body("Pelvis")
                 if root is None or pelvis is None or root.type != mj.mjtJoint.mjJNT_FREE:
                     raise ValueError("Expected the assembled V1 model with its free pelvis")
-                spec.delete(root)
-                pelvis.pos[2] = 0.35
-                # Fixing a body to the world removes MuJoCo's automatic filtering
-                # of its parent/child collisions. Preserve the two original pairs.
-                for side in ("R", "L"):
-                    spec.add_exclude(bodyname1="Pelvis", bodyname2=f"{side}_HipYoke")
+                if spec.site(IMU_SITE) is None:
+                    pelvis.add_site(name=IMU_SITE, pos=IMU_POSITION_M)
+                if supported_v1:
+                    spec.delete(root)
+                    pelvis.pos[2] = 0.35
+                    # Fixing a body to the world removes MuJoCo's automatic filtering
+                    # of its parent/child collisions. Preserve the two original pairs.
+                    for side in ("R", "L"):
+                        spec.add_exclude(bodyname1="Pelvis", bodyname2=f"{side}_HipYoke")
                 self._model = spec.compile()
-                if self._model.nu != 12 or self._model.nq != 12:
+                if self._model.nu != 12 or self._model.nq != (12 if supported_v1 else 19):
                     raise ValueError("Expected the 12-joint V1 lower body")
             else:
                 self._model = mj.MjModel.from_xml_path(str(path))
             self._name = path.name
         self._sha = hashlib.sha256(xml).hexdigest()
         self._data = mj.MjData(self._model)
+        self._probe = mj.MjData(self._model)
+        self._imu = int(mj.mj_name2id(self._model, mj.mjtObj.mjOBJ_SITE, IMU_SITE))
         self._dt = float(self._model.opt.timestep)
         self._lag = self._count(delay_ms / 1000)
         self._drives: dict[str, _Drive] = {}
@@ -175,6 +194,93 @@ class MuJoCoSimulation:
             vec(com),
             (vec(tensor[0]), vec(tensor[1]), vec(tensor[2])),
         )
+
+    @property
+    def has_imu(self) -> bool:
+        return self._imu >= 0
+
+    def read_imu(self) -> tuple[Vec3, Vec3]:
+        """Ideal acceleration (m/s²) and angular rate (rad/s) in the IMU site's axes at now().
+
+        Like a real accelerometer it reads +g on z when level and still. No noise, bias,
+        filter or range limit. Reading never changes the motion.
+        """
+        if self._imu < 0:
+            raise ValueError(f"{self._name} has no IMU site")
+        import numpy as np
+
+        mj, m, probe = self._mj, self._model, self._probe
+        # Native sensors describe the state before the last step. Evaluate a private copy
+        # of the current state instead, on the same clock as the joint angles.
+        kind = mj.mjtState.mjSTATE_INTEGRATION
+        state = np.empty(mj.mj_stateSize(m, kind))
+        mj.mj_getState(m, self._data, state, kind)
+        mj.mj_setState(m, probe, state, kind)
+        mj.mj_forward(m, probe)
+        if m.body_weldid[m.site_bodyid[self._imu]] == 0:
+            # MuJoCo reports zero acceleration on a fixed body. A real sensor feels gravity.
+            up = -(probe.site_xmat[self._imu].reshape(3, 3).T @ m.opt.gravity)
+            return (float(up[0]), float(up[1]), float(up[2])), (0.0, 0.0, 0.0)
+        mj.mj_rnePostConstraint(m, probe)
+        velocity, acceleration = np.empty(6), np.empty(6)
+        site = mj.mjtObj.mjOBJ_SITE
+        mj.mj_objectVelocity(m, probe, site, self._imu, velocity, 1)
+        mj.mj_objectAcceleration(m, probe, site, self._imu, acceleration, 1)
+        # Both spatial vectors hold the angular part first.
+        ax, ay, az = map(float, acceleration[3:])
+        gx, gy, gz = map(float, velocity[:3])
+        return (ax, ay, az), (gx, gy, gz)
+
+    def place(
+        self,
+        pose_deg: Mapping[str, float],
+        speed_deg_s: Mapping[str, float] | None = None,
+        held_deg: Mapping[str, float] | None = None,
+    ) -> None:
+        """Start from an observed pose. held_deg lists commands that were already in effect.
+
+        A free V1 is set down at rest with both feet flat on the floor. Joints you leave
+        out stay at zero.
+        """
+        if self._busy or self.stepped.destroyed or self.now() != 0:
+            raise RuntimeError("Place the model before its first step")
+        speeds = speed_deg_s or {}
+        finite(*pose_deg.values(), *speeds.values())
+        for joint in (*pose_deg, *speeds):
+            self.register_joint(joint)
+        for joint, angle in pose_deg.items():
+            self._data.qpos[self._drives[joint].q] = math.radians(angle)
+        for joint, speed in speeds.items():
+            self._data.qvel[self._drives[joint].v] = math.radians(speed)
+        if self._free:
+            self._stand()
+        for joint, angle in (held_deg or {}).items():
+            self.set_target_deg(joint, angle)
+            drive = self._drives[joint]
+            drive.dynamics.prime(angle, float(self._data.qpos[drive.q]))
+        self._mj.mj_forward(self._model, self._data)
+
+    def _stand(self) -> None:
+        """Tilt and lower the free pelvis until both soles rest on the floor."""
+        import numpy as np
+
+        mj, m, d = self._mj, self._model, self._data
+        base = int(m.joint("pelvis_freejoint").qposadr[0])
+        soles = [int(m.site(f"{side}_sole").id) for side in ("R", "L")]
+        d.qpos[base : base + 7] = (0, 0, 0, 1, 0, 0, 0)
+        mj.mj_kinematics(m, d)
+        right, left = (d.site_xmat[i].reshape(3, 3)[:, 2].copy() for i in soles)
+        if right @ left < math.cos(math.radians(3)):
+            raise ValueError("The feet are not parallel, so they cannot both be flat on the floor")
+        up = (right + left) / np.linalg.norm(right + left)
+        tilt = np.empty(4)
+        mj.mju_quatZ2Vec(tilt, up)
+        mj.mju_negQuat(d.qpos[base + 3 : base + 7], tilt)
+        mj.mj_kinematics(m, d)
+        heights = [float(d.site_xpos[i][2]) for i in soles]
+        if abs(heights[0] - heights[1]) > 0.005:
+            raise ValueError("One foot is off the floor")
+        d.qpos[base + 2] = -min(heights)
 
     def _count(self, seconds: float) -> int:
         count = round(seconds / self._dt)
@@ -347,6 +453,10 @@ class MuJoCoSimulation:
             "version": self._mj.__version__,
             "model": self._name,
             "supported_v1": self._supported,
+            "pelvis": "supported" if self._supported else "free" if self._free else None,
+            "imu_position_m": list(map(float, self._model.site_pos[self._imu]))
+            if self.has_imu
+            else None,
             "pelvis_height_m": 0.35 if self._supported else None,
             "actuators": int(self._model.nu),
             "meshes": int(self._model.nmesh),
@@ -395,10 +505,15 @@ def setup_mujoco(
     *,
     delay_ms: int = 0,
     supported_v1: bool = False,
+    free_v1: bool = False,
     calibrations: Mapping[str, CalibrationProfile] | None = None,
 ) -> MuJoCoSimulation:
-    """Load a trusted MJCF or use the packaged bench (full V1 if supported_v1)."""
-    sim = MuJoCoSimulation(model, delay_ms=delay_ms, supported_v1=supported_v1)
+    """Load a trusted MJCF or use the packaged bench.
+
+    supported_v1 loads the full V1 with its pelvis fixed above the floor. free_v1 loads
+    the same robot standing on the floor.
+    """
+    sim = MuJoCoSimulation(model, delay_ms=delay_ms, supported_v1=supported_v1, free_v1=free_v1)
     try:
         if calibrations is not None:
             for name, profile in calibrations.items():

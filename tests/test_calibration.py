@@ -37,6 +37,14 @@ class EquationTests(unittest.TestCase):
         a.reset()
         self.assertEqual(step(a, 3, 1).delayed_deg, 1)
 
+    def test_primed_drive_starts_with_the_command_already_through_the_delay(self) -> None:
+        drive = DriveDynamics(CalibrationProfile(delay_ms=2, backlash_deg=1), 0.001)
+        limits = {"rated_nm": 1.0, "stall_nm": 3.0, "no_load_rad_s": 4.0}
+        drive.prime(10, math.radians(4))
+        outputs = [drive.step(t, math.radians(4), 0, **limits) for t in (20, 20, 20)]
+        self.assertEqual([o.delayed_deg for o in outputs], [10, 10, 20])
+        self.assertEqual([o.effective_deg for o in outputs], [9.5, 9.5, 19.5])
+
     def test_whole_step_delays_survive_float_rounding(self) -> None:
         for dt_s in (0.0001, 0.0003, 0.0005, 0.002):
             for steps in range(300):

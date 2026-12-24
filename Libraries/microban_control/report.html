@@ -32,7 +32,7 @@ small,#meta{font-size:13px}
 a{color:#155f86;font-weight:600;text-underline-offset:3px}
 #identity{margin:22px 0 18px}
 nav{font-size:14px}
-nav[hidden],button[hidden],div[hidden]{display:none}
+nav[hidden],button[hidden],div[hidden],section[hidden]{display:none}
 section,#timeline{background:white;border:1px solid var(--line);border-radius:12px;padding:18px 20px;min-width:0}
 #timeline{display:flex;align-items:center;gap:20px;padding:14px 18px;position:sticky;top:6px;z-index:2;box-shadow:0 3px 12px #15253a08}
 #time{font:600 17px var(--mono);white-space:nowrap;min-width:80px}
@@ -92,7 +92,7 @@ footer{margin:18px 0 36px;font-size:13px}
 </div></header>
 <main>
   <div class="row" id="identity">
-    <div><h1>Servo telemetry</h1><div id="meta">Waiting for the first sample…</div></div>
+    <div><h1 id="title">Servo telemetry</h1><div id="meta">Waiting for the first sample…</div></div>
     <nav class="group" id="files" hidden><a href="samples.csv">Samples CSV</a><a href="graphs.json">Graphs</a><a href="events.jsonl">Events</a><a href="profiles.json">Setup</a><a href="summary.json">Summary</a></nav>
     <small id="scope"></small>
   </div>
@@ -106,10 +106,10 @@ footer{margin:18px 0 36px;font-size:13px}
     <div class="legend" id="legend"></div>
   </div>
   <div class="grid" id="cards"></div>
-  <div class="row subhead" id="graphTitle" hidden><h2>Signal graphs</h2><small>Click any plot to inspect all signals at the same time.</small></div>
+  <div class="row subhead" id="graphTitle" hidden><h2 id="graphHeading">Signal graphs</h2><small>Click any plot to inspect all signals at the same time.</small></div>
   <div class="grid" id="graphs"></div>
   <section id="journal"><div class="row"><h2>Event log</h2><small>Faults, recoveries and rejected commands</small></div><div id="issues"></div></section>
-  <footer><p>Angles use the joint frame. Tracking error compares the goal with feedback. Command error uses the active command. Readouts use the latest point at or before the cursor.</p>
+  <footer><p id="notes">Angles use the joint frame. Tracking error compares the goal with feedback. Command error uses the active command. Readouts use the latest point at or before the cursor.</p>
   <p id="origin"></p></footer>
 </main>
 <script id="data" type="application/json">__RUN_DATA__</script>
@@ -234,17 +234,27 @@ function selectTime(t) {
 function render(data) {
   if (!data) return;
   shown = data;
-  const {summary,samples,incidents,graphs,window:limit} = data;
+  const {summary,samples,incidents,graphs,window:limit,replay} = data;
   const stamp = times[+scrub.value];
   const real = summary.source === "bench";
-  el("sim").textContent = real ? "Real hardware" : summary.source;
+  el("sim").textContent = (replay ? "Replay of " : "")+(real ? "Real hardware" : summary.source);
   el("sim").classList.toggle("real",real);
   el("sim").hidden = false;
   el("origin").textContent = (real ? "Electrical values and load are servo readings." :
     "Electrical values and load are synthetic.")+" Shaft torque is unavailable.";
+  if (replay) {
+    // A comparison has two traces per channel and no servo cards or incidents.
+    el("title").textContent = "Replay in MuJoCo";
+    el("graphHeading").textContent = "Measured and simulated motion";
+    el("toolbar").hidden = el("journal").hidden = true;
+    el("notes").textContent = "Measured comes from the saved run. Simulated is MuJoCo following the same commands, without correction from the measurements. Readouts use the latest point at or before the cursor.";
+    el("origin").textContent = "";
+    el("files").replaceChildren();
+    for (const [file,text] of [["traces.csv","Traces CSV"],["replay.json","Setup and errors"]]) add(el("files"),"a",text).href = file;
+  }
   el("meta").textContent = summary.label+"  /  "+summary.run;
   el("scope").textContent = limit ? "Live view shows the last "+limit+" readings per servo and up to 50 recent events." :
-    live ? "Full session loaded. Open the saved report from the terminal to view it again." : "";
+    live ? "Full session loaded. Open the saved report from the terminal to view it again." : replay || "";
   // Use one shared axis. Ignore old incidents and inactive series outside the
   // rolling motor window, but keep all points in the standalone file.
   let cutoff = -Infinity;
@@ -286,9 +296,11 @@ function render(data) {
   for (const graph of graphs) {
     const card = add(el("graphs"),"section"), head = add(card,"div",null,"row");
     add(head,"h3",graph.name);
+    if (graph.note) add(head,"small",graph.note);
     if (graph.unit) add(head,"span",graph.unit,"tag");
     const traces = Object.entries(graph.series).map(([label,points],i)=>({
-      label,points:limit?points.filter(([t])=>t>=cutoff):points,color:colors[i%colors.length]
+      label,points:limit?points.filter(([t])=>t>=cutoff):points,color:colors[i%colors.length],
+      ...(replay && {width:[6,2.2,1.6][i],step:i===2,dash:i===2?"6 6":null})
     }));
     draw(card,traces,graph.unit);
   }

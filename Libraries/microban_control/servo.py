@@ -1,6 +1,5 @@
 """STS3215 in position mode using the Velxio practice chip's register contract."""
 
-from math import ceil, floor
 from time import monotonic
 
 from .actuator import Actuator
@@ -19,14 +18,7 @@ class STS3215(Actuator[ServoState]):
         super().__init__(config.name or f"sts-{config.servo_id}", config.profile, clock=clock)
         self._bus = bus
         self._config = config
-        enc = config.encoder
-        ends = sorted(
-            enc.zero_ticks + angle * enc.direction * 4096 / 360
-            for angle in (self.limits.min_deg, self.limits.max_deg)
-        )
-        self._lo, self._hi = ceil(ends[0]), floor(ends[1])
-        if self._hi < self._lo:
-            raise ValueError("No encoder tick inside these limits")
+        config.goal_ticks(self.limits.min_deg)  # Refuse limits that contain no tick.
         bus.claim(config.servo_id)
 
     @property
@@ -97,8 +89,7 @@ class STS3215(Actuator[ServoState]):
                 )
 
     def _move(self, angle_deg: float) -> None:
-        # Round inward at the two boundary ticks. Never wrap across a turn.
-        ticks = min(self._hi, max(self._lo, self.config.encoder.ticks(angle_deg)))
+        ticks = self.config.goal_ticks(angle_deg)
         status = self._bus.goal(self.servo_id, ticks).code
         if status:
             self._status(status)

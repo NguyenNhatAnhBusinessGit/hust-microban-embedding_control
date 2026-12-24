@@ -42,6 +42,11 @@ def main() -> None:
     parser.add_argument(
         "--biped-config", type=Path, help="Load custom biped JSON (implies --biped)"
     )
+    parser.add_argument(
+        "--free-pelvis",
+        action="store_true",
+        help="Let V1 stand on the floor with a simulated IMU (implies --biped)",
+    )
     parser.add_argument("--model", type=Path, help="Trusted MJCF override for --mujoco or --viewer")
     parser.add_argument(
         "--delay-ms", type=int, help="Override simulated command delay for all joints"
@@ -50,7 +55,7 @@ def main() -> None:
         "--backlash-deg", type=float, help="Override full reversal width for --biped"
     )
     args = parser.parse_args()
-    if args.biped_config is not None:
+    if args.biped_config is not None or args.free_pelvis:
         args.biped = True
     if args.biped:
         args.mujoco = True
@@ -89,13 +94,15 @@ def main() -> None:
                         delay_ms=0 if config else (args.delay_ms or 0),
                         supported_v1=args.viewer,
                         biped=config,
+                        free_pelvis=args.free_pelvis,
                     )
                 )
             except (ImportError, ValueError, OSError) as exc:
                 parser.error(str(exc))
             label = f"MuJoCo / {args.delay_ms or 0} ms command delay"
             if args.biped:
-                label = "Supported V1 / 12 simulated drives"
+                support = "Free-standing" if args.free_pelvis else "Supported"
+                label = f"{support} V1 / 12 simulated drives"
             elif args.viewer:
                 label = f"Supported V1 / {args.delay_ms or 0} ms command delay"
             if args.viewer:

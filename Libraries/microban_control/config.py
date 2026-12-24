@@ -1,6 +1,7 @@
 """Keep calibration local to one servo, even when a preset is shared."""
 
 from dataclasses import dataclass
+from math import ceil, floor
 from typing import Literal
 
 from .profiles import PRACTICE, ActuatorProfile, EncoderProfile, integer, named, require_instance
@@ -17,6 +18,18 @@ class ServoConfig:
     @property
     def encoder(self) -> EncoderProfile:
         return EncoderProfile(4096, self.zero_ticks, self.direction)
+
+    def goal_ticks(self, angle_deg: float) -> int:
+        """The encoder tick sent for a target. Round inward at the two joint limits."""
+        enc, limits = self.encoder, self.profile.limit_profile
+        ends = sorted(
+            enc.zero_ticks + angle * enc.direction * enc.ticks_per_turn / 360
+            for angle in (limits.min_deg, limits.max_deg)
+        )
+        lo, hi = ceil(ends[0]), floor(ends[1])
+        if hi < lo:
+            raise ValueError("No encoder tick inside these limits")
+        return min(hi, max(lo, enc.ticks(angle_deg)))
 
     def __post_init__(self) -> None:
         integer(self.servo_id, 0, 253)

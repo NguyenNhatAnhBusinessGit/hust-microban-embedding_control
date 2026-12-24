@@ -6,14 +6,14 @@ owns the physics session, bridge and run metadata, including on interruption.
 
 import csv
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, astuple, fields, replace
 from functools import partial
 from pathlib import Path
 
 from assemblies import BipedalRigidBody, BipedConfig
-from microban_control import IMU, V1_RIGHT_KNEE, Encoder, ServoBus
+from microban_control import IMU, V1_RIGHT_KNEE, Encoder, IMUState, ServoBus, Vec3
 from microban_sim import DriveSample, MuJoCoSimulation, MuJoCoTransport, setup_mujoco
 
 from CoreService import RobotContext, RobotRuntime
@@ -41,6 +41,32 @@ def _build_biped(sim: MuJoCoSimulation, config: BipedConfig) -> RobotContext:
     )
 
 
+def _imu_source(sim: MuJoCoSimulation, imu: IMU) -> Callable[[], tuple[Vec3, Vec3]]:
+    """Saturate at the sensor's range, as the real chip does when the robot hits the floor."""
+
+    def clip(v: Vec3, limit: float) -> Vec3:
+        x, y, z = (max(-limit, min(limit, value)) for value in v)
+        return x, y, z
+
+    def read() -> tuple[Vec3, Vec3]:
+        accel, gyro = sim.read_imu()
+        return clip(accel, imu.profile.max_accel_m_s2), clip(gyro, imu.profile.max_gyro_rad_s)
+
+    return read
+
+
+def _plot_imu(runtime: RobotRuntime, imu: IMU) -> None:
+    rate = runtime.graphs.create_graph("Body rotation rate (IMU)", unit="rad/s")
+    accel = runtime.graphs.create_graph("Body acceleration (IMU)", unit="m/s²")
+
+    def plot(sample: IMUState) -> None:
+        for axis, turn, push in zip("xyz", sample.gyro_rad_s, sample.accel_m_s2, strict=True):
+            rate.add_value(sample.time_s, turn, series=axis)
+            accel.add_value(sample.time_s, push, series=axis)
+
+    imu.sampled.connect(plot)
+
+
 @contextmanager
 def mujoco_bench(
     runtime: RobotRuntime,
@@ -49,13 +75,18 @@ def mujoco_bench(
     delay_ms: int = 0,
     supported_v1: bool = False,
     biped: BipedConfig | None = None,
+    free_pelvis: bool = False,
 ) -> Iterator[MuJoCoSimulation]:
+    if free_pelvis and biped is None:
+        raise ValueError("A free pelvis needs all 12 joints under control")
     if biped is not None:
-        supported_v1 = True
+        supported_v1 = not free_pelvis
         if delay_ms:
             raise ValueError("Set delay_ms on biped profiles, not twice")
     with ExitStack() as stack:
-        sim = stack.enter_context(setup_mujoco(model, delay_ms=delay_ms, supported_v1=supported_v1))
+        sim = stack.enter_context(
+            setup_mujoco(model, delay_ms=delay_ms, supported_v1=supported_v1, free_v1=free_pelvis)
+        )
         # The gravity-loaded 30° step settles about 0.6° short under the V1 PD model.
         # Use the lab's 1° endpoint criterion only for the simulated V1 knee.
         robot = (
@@ -66,6 +97,10 @@ def mujoco_bench(
                 knee_profile=replace(V1_RIGHT_KNEE, tolerance_deg=1.0),
             )
         )
+        if sim.has_imu:
+            robot = replace(robot, read_imu=_imu_source(sim, robot.imu))
+        if free_pelvis:
+            _plot_imu(runtime, robot.imu)
         bridge = robot.sim
         if not isinstance(bridge, MuJoCoTransport):
             raise TypeError("Expected a MuJoCo transport")

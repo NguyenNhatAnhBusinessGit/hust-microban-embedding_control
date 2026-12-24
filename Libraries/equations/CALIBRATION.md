@@ -90,7 +90,7 @@ with setup_mujoco(supported_v1=True, calibrations=trial.calibrations) as sim:
         sim.step(0.01)
 ```
 
-Create one session per candidate so no delay or backlash state carries over. The optimizer, search bounds, scaling and error function are the next step and are not in this repository yet.
+Create one session per candidate so no delay or backlash state carries over. To compare a candidate with a log, pass `trial.calibrations` to [replay_run](../microban_sim/README.md#replay-a-saved-run). It returns the joint error and the body rotation error separately. The optimizer, search bounds and the scales that combine both errors into one score are the next step and are not in this repository yet.
 
 `kd_nm_s_rad` stays fixed in both modes. Below the torque cap, Kd and damping slow the joint in almost the same way, so encoder data alone can hardly separate them.
 
@@ -98,4 +98,4 @@ Create one session per candidate so no delay or backlash state carries over. The
 
 - Backlash acts on the command. It reproduces the lost motion on a reversal, but the joint stays stiffly held inside the gap. A real gearbox lets the link move freely there.
 - Latency applies to commands only. Encoder readings arrive without added delay.
-- `--biped` fixes the pelvis above the floor. To replay walking, load the free model with `setup_mujoco("Libraries/microban_sim/mujoco/v1/assembled.xml", calibrations=...)`. That model has no simulated IMU output yet.
+- `--biped` fixes the pelvis above the floor. Use `--free-pelvis` or `setup_mujoco(free_v1=True)` for a robot that stands on the floor with a simulated IMU.

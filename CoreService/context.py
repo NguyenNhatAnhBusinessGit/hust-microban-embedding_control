@@ -1,9 +1,15 @@
 """All device references belong to one robot and its simulation clock."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from assemblies import BipedalRigidBody
-from microban_control import IMU, STS3215, Encoder, ServoBus, SimTransport
+from microban_control import IMU, STS3215, Encoder, ServoBus, SimTransport, Vec3
+
+
+def _stationary() -> tuple[Vec3, Vec3]:
+    """Level and still. A placeholder for simulators without a body to measure."""
+    return (0, 0, 9.80665), (0, 0, 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,6 +22,7 @@ class RobotContext:
     imu: IMU
     extra_motors: tuple[STS3215, ...] = ()
     body: BipedalRigidBody | None = None
+    read_imu: Callable[[], tuple[Vec3, Vec3]] = _stationary
 
     @property
     def motors(self) -> tuple[STS3215, ...]:
@@ -40,9 +47,9 @@ class RobotContext:
         knee = self.knee.latest
         if knee is None:
             raise RuntimeError("Missing knee sample")
-        # The offline bench mirrors knee ticks and a stationary body-frame IMU.
+        # The offline bench mirrors knee ticks. The simulator supplies the IMU if it has one.
         self.encoder.update(knee.position_ticks)
-        self.imu.update((0, 0, 9.80665), (0, 0, 0))
+        self.imu.update(*self.read_imu())
 
     def check_health(self) -> None:
         for device in self.devices:

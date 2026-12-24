@@ -25,6 +25,47 @@ The position API takes joint degrees and returns signed degrees and degrees per 
 
 Pass `calibrations={"R_J4_Knee_Pitch": CalibrationProfile(...)}` to give joints their own delay, gains, losses and backlash. Joints you leave out keep the losses in the MJCF and the session's `delay_ms`. See the [equations and units](../equations/CALIBRATION.md).
 
+## Replay a saved run
+
+```python
+from microban_control import load_run
+from microban_sim import replay_run
+
+run = load_run("runs/RUN_ID")
+result = replay_run(run)
+print(result.angle_error_deg, result.gyro_error_rad_s)
+print(result.angles_deg["R_J4_Knee_Pitch"].max_error)
+result.save()
+```
+
+The simulator starts from the logged pose and receives every command and stop at its recorded time. Commands are rounded to encoder ticks as the servo driver does. Simulated angles are read through the same encoder at the time of each measurement. The measurements never correct the simulation. Errors are mean absolute differences.
+
+| Rig | Robot | Needs |
+| --- | --- | --- |
+| `free` | V1 standing on the floor | All 12 joints. Also compares body rotation if the log has an IMU |
+| `supported` | V1 hanging from a fixed pelvis | Any V1 joints. The others hold zero |
+| `bench` | The two joints of [bench.xml](mujoco/bench.xml) | Right knee, left ankle roll or both |
+
+MuJoCo runs record their rig. For any other log, pass `rig="free"` or `--rig free`. Each replay uses the calibration saved with the run. Pass `calibrations=config.calibrations` from a `BipedConfig` to try other values, or use `--config`, `--delay-ms` and `--backlash-deg` on the command line. `start_s`, `end_s`, `--start` and `--end` select part of the log.
+
+`save()` and the command line write `traces.csv`, `replay.json` and `report.html` to a new folder under `runs/replays/`.
+
+**For a real robot log** — Record all 12 servos and the IMU with `record_run(..., source="bench")` on one clock. Report the IMU in body axes, x forward, y left and z up. Start recording before the robot moves.
+
+**Limits**
+
+- The log has no body orientation. A free replay assumes the robot starts still, with both feet flat on the floor. It refuses to start while the robot is moving, with feet that are not parallel or with one foot raised.
+- After the start, small errors in a free replay grow, especially near a fall. Compare parameter sets over the same window.
+- Only the rotation rate is compared. Acceleration has sharp spikes at each foot contact.
+
+## Simulated IMU
+
+`sim.read_imu()` returns the acceleration in m/s² and the rotation rate in rad/s at the current time. It works on both full V1 rigs and on any model with a site named `imu`. Level and still, it reads +9.81 on z. Reading it never changes the motion.
+
+The sensor sits where the CAD assembly places the GY-BNO085, at (−24.5, 51.5, 42.5) mm in the pelvis frame. The team still has to confirm that location. A different position changes the acceleration and leaves the rotation rate the same. The readings have no noise, bias or filtering. Workspace runs limit them to the range in `IMUProfile`.
+
+Load the standing robot with `setup_mujoco(free_v1=True)`. Call `sim.place(pose_deg)` before the first step to start from another pose with its feet on the floor.
+
 ## Passive 3D viewer
 
 To launch the [full V1 workspace](../../README.md#view-v1-in-3d) from a Python shell in the checkout root, run
@@ -70,4 +111,4 @@ For a standalone script, pass the bridge to `ServoBus`, pass `sim.now` as the se
 
 The model uses V1 assembled link inertias, joint losses, axes and ranges. The original XML hash is in the scene. The right knee carries the shin and rigidly attached distal assembly. The left ankle roll carries its own foot on a different fixed support. There is no floating pelvis, floor contact or balance controller. The supplied scene is a dynamics fixture without visual meshes. The live window is the telemetry dashboard.
 
-The assumed position loop uses the frozen V1 gains and the speed-dependent C018 torque cap. These estimates are uncalibrated. A delay postpones the target after a virtual acknowledgement. The IMU stays stationary. Ignore placeholder voltage, current, load and temperature values. A completed run can include torque clipping. Inspect the clipping graph even when there are zero reported faults.
+The assumed position loop uses the frozen V1 gains and the speed-dependent C018 torque cap. These estimates are uncalibrated. A delay postpones the target after a virtual acknowledgement. The bench has no body, so its IMU stays stationary. Ignore placeholder voltage, current, load and temperature values. A completed run can include torque clipping. Inspect the clipping graph even when there are zero reported faults.

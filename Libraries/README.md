@@ -66,6 +66,8 @@ Use your own folder name. `samples` and `commands` are keyed by servo name, `enc
 
 `status` is `complete`, `interrupted` after an exception, or `partial` if the process was killed or is still recording. A partial run loads up to its last whole event. A damaged run raises `ValueError` with the file and line. Loading never changes the folder.
 
+To run the saved commands through MuJoCo and compare the motion, see the [replay guide](../Libraries/microban_sim/README.md#replay-a-saved-run).
+
 ## Timestamped graphs
 
 Each runtime owns a [Graphs](microban_control/graph.py) registry. Create a graph once during system setup. It holds one unit and any number of named series. A device signal supplies the timestamp automatically through `plot`. This example overlays every servo at its native sample rate.

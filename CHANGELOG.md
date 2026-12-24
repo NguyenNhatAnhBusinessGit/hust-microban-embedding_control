@@ -1,5 +1,12 @@
 # Update log
 
+## 0.8.0 · 2026-12-24 · Replay and simulated IMU
+
+- `python -m tools.replay runs/RUN_ID` sends a saved run's commands to MuJoCo again at their recorded times. It reports the error of every joint and of the body rotation rate, with a [report](README.md#replay-a-saved-run) that overlays both motions. The original run is never changed. Use `replay_run` from Python.
+- `main.py --free-pelvis` lets V1 stand on the floor under control of all 12 joints. The report plots the body's rotation rate and acceleration.
+- The full V1 in MuJoCo has an ideal IMU at the position in the CAD assembly. The team has not confirmed that position. Readings saturate at the sensor's range, so an impact does not end a run.
+- The CMA-ES search and its combined score are not included.
+
 ## 0.7.0 · 2026-12-24 · Biped assembly and calibration profiles
 
 - **After pulling**, run the Start V1 file with `--install-only` or repeat `python -m pip install -e ".[mujoco]"` once. The new `parts`, `assemblies` and `equations` packages need to be registered in an existing `.venv`.
