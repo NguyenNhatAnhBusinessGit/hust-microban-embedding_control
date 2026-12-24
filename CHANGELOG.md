@@ -1,5 +1,9 @@
 # Update log
 
+## Unreleased
+
+- V1 and custom models now load on Windows from a folder with accents or other special letters, such as `Đồ án robot`. Before, MuJoCo stopped with `Error opening file`. The loaded model is identical. No reinstall is needed after pulling.
+
 ## 0.8.0 · 2026-12-24 · Replay and simulated IMU
 
 - `python -m tools.replay runs/RUN_ID` sends a saved run's commands to MuJoCo again at their recorded times. It reports the error of every joint and of the body rotation rate, with a [report](README.md#replay-a-saved-run) that overlays both motions. The original run is never changed. Use `replay_run` from Python.

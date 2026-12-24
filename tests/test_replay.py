@@ -37,6 +37,7 @@ from microban_sim import (
     replay_run,
     setup_mujoco,
 )
+from microban_sim.mujoco.loading import load_spec
 
 from CoreService import RobotRuntime
 from tools.replay import main as replay_command
@@ -75,7 +76,7 @@ class IMUTests(unittest.TestCase):
         import mujoco as mj
 
         sim = self.sim(free_v1=True)
-        spec = mj.MjSpec.from_file(str(V1))
+        spec = load_spec(V1)
         site = spec.body("Pelvis").add_site(name="imu", pos=(-0.0245, 0.0515, 0.0425))
         for kind in (mj.mjtSensor.mjSENS_ACCELEROMETER, mj.mjtSensor.mjSENS_GYRO):
             spec.add_sensor(type=kind, objtype=mj.mjtObj.mjOBJ_SITE, objname=site.name)

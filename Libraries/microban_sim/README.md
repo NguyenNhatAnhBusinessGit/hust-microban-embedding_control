@@ -19,7 +19,7 @@ with setup_mujoco() as sim:
     sim.stop(joint)
 ```
 
-Use `setup_mujoco(model="path/to/model.xml", delay_ms=20)` with a trusted MJCF file or omit the path for the [bundled bench](mujoco/bench.xml). Each call creates independent state. `get_model()` and `get_data()` return native MuJoCo objects. Treat them as read-only while the controller owns the run. `step()` advances one physics step. A duration must be a positive whole multiple of the model timestep. At 0.5 ms, 0.02 s is 40 physics steps.
+Use `setup_mujoco(model="path/to/model.xml", delay_ms=20)` with a trusted MJCF file or omit the path for the [bundled bench](mujoco/bench.xml). Each call creates independent state. `get_model()` and `get_data()` return native MuJoCo objects. Treat them as read-only while the controller owns the run. `step()` advances one physics step. A duration must be a positive whole multiple of the model timestep. At 0.5 ms, 0.02 s is 40 physics steps. The model and its meshes can be in a folder with any name. On Windows, only the file name of an `<include>` must use plain letters.
 
 The position API takes joint degrees and returns signed degrees and degrees per second. The solver uses radians, seconds and N·m internally. Each controlled joint must be a named hinge with one bidirectional, unit-gear torque motor. The adapter resolves the actuator and state addresses by joint identity. It rejects position actuators to avoid applying two position controllers. The full model may have additional degrees of freedom. Unbound motors are passive.
 

@@ -20,6 +20,8 @@ from microban_control import C018
 from microban_control.profiles import Vec3, finite, integer, positive
 from microban_signals import Signal
 
+from .loading import load_model, load_spec
+
 if TYPE_CHECKING:
     import mujoco as mj
     from assemblies import BodyInertia
@@ -108,7 +110,7 @@ class MuJoCoSimulation:
             xml = path.read_bytes()
             if v1:
                 # Compile in memory. Retain all 12 hinges, meshes and actuators.
-                spec = mj.MjSpec.from_file(str(path))
+                spec = load_spec(path)
                 root = spec.joint("pelvis_freejoint")
                 pelvis = spec.body("Pelvis")
                 if root is None or pelvis is None or root.type != mj.mjtJoint.mjJNT_FREE:
@@ -126,7 +128,7 @@ class MuJoCoSimulation:
                 if self._model.nu != 12 or self._model.nq != (12 if supported_v1 else 19):
                     raise ValueError("Expected the 12-joint V1 lower body")
             else:
-                self._model = mj.MjModel.from_xml_path(str(path))
+                self._model = load_model(path)
             self._name = path.name
         self._sha = hashlib.sha256(xml).hexdigest()
         self._data = mj.MjData(self._model)

@@ -7,6 +7,8 @@ import hashlib
 import io
 import json
 import math
+import shutil
+import struct
 import subprocess
 import sys
 import unittest
@@ -16,6 +18,7 @@ from dataclasses import replace
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from assemblies import JOINT_NAMES, BipedalRigidBody, BipedConfig
@@ -35,9 +38,14 @@ from microban_sim import (
     open_interface,
     setup_mujoco,
 )
+from microban_sim.mujoco import loading
+from microban_sim.mujoco.loading import load_model, load_spec
 
 from CoreService import RobotContext, RobotRuntime
 from Workspace.Init.mujoco_bench import DEFAULT_BIPED, mujoco_bench
+
+if TYPE_CHECKING:
+    import mujoco as mj
 
 KNEE = "R_J4_Knee_Pitch"
 ANKLE = "L_J6_Ankle_Roll"
@@ -278,6 +286,124 @@ class SimulationTests(unittest.TestCase):
 
 
 @unittest.skipUnless(find_spec("mujoco"), "Install the mujoco extra for desktop physics")
+class AnyFolderTests(unittest.TestCase):
+    """MuJoCo on Windows cannot open these paths by itself."""
+
+    FOLDER = "Đồ án robot 机器人"
+
+    def setUp(self) -> None:
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    @staticmethod
+    def mesh(path: Path, half_m: float) -> None:
+        """A small closed STL. Its mass grows with the cube of its size."""
+        a, b, c = (-half_m, -half_m, -half_m), (half_m, -half_m, -half_m), (0, half_m, -half_m)
+        d = (0, 0, half_m)
+        faces = ((a, c, b), (a, b, d), (b, c, d), (c, a, d))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(
+            bytes(80)
+            + struct.pack("<I", len(faces))
+            + b"".join(struct.pack("<12fH", 0, 0, 0, *p, *q, *r, 0) for p, q, r in faces)
+        )
+
+    def model(self, folder: Path, *meshes: str, head: str = "") -> Path:
+        assets = "".join(f'<mesh name="m{i}" file="{file}"/>' for i, file in enumerate(meshes))
+        bodies = "".join(
+            f'<body><freejoint/><geom type="mesh" mesh="m{i}"/></body>' for i in range(len(meshes))
+        )
+        path = folder / "mô hình.xml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            f"<mujoco>{head}<asset>{assets}</asset><worldbody>{bodies}</worldbody></mujoco>",
+            encoding="utf-8",
+        )
+        return path
+
+    def test_v1_is_the_same_model_from_an_accented_folder(self) -> None:
+        import mujoco as mj
+        import numpy as np
+
+        copy = self.root / self.FOLDER / "v1"
+        shutil.copytree(V1.parent, copy)
+
+        def content(model: mj.MjModel) -> bytes:
+            data = np.empty(mj.mj_sizeModel(model), np.uint8)
+            mj.mj_saveModel(model, None, data)
+            return data.tobytes()
+
+        for free in (False, True):
+            with (
+                self.subTest(free=free),
+                setup_mujoco(supported_v1=not free, free_v1=free) as bundled,
+                setup_mujoco(copy / V1.name, supported_v1=not free, free_v1=free) as moved,
+            ):
+                self.assertTrue(content(bundled.get_model()) == content(moved.get_model()))
+                for sim in (bundled, moved):
+                    sim.set_target_deg("R_J4_Knee_Pitch", 20)
+                    sim.step(0.1)
+                np.testing.assert_array_equal(bundled.get_data().qpos, moved.get_data().qpos)
+
+    def test_custom_model_finds_every_kind_of_reference(self) -> None:
+        folder = self.root / self.FOLDER
+        self.mesh(folder / "lưới/khớp.stl", 0.1)
+        self.mesh(folder / "chung/Plain.stl", 0.05)
+        self.mesh(folder / "lưới/Extra.stl", 0.1)
+        # A decoy outside meshdir. MuJoCo looks in meshdir first.
+        self.mesh(folder / "khớp.stl", 0.2)
+        (folder / "phần").mkdir()
+        (folder / "phần/Settings.xml").write_text(
+            '<mujoco><compiler meshdir="lưới"/>'
+            '<asset><mesh name="extra" file="Extra.stl"/></asset></mujoco>',
+            encoding="utf-8",
+        )
+        path = self.model(
+            folder, "khớp.stl", "../chung/Plain.stl", head='<include file="phần/Settings.xml"/>'
+        )
+        for name, model in (
+            ("model", load_model(path)),
+            ("spec", load_spec(path).compile()),
+        ):
+            with self.subTest(name):
+                big, small = model.body_mass[1:]
+                self.assertAlmostEqual(big / small, 8, places=4)
+                self.assertEqual(model.nmesh, 3)
+        with setup_mujoco(path) as sim:
+            self.assertEqual(sim.summary()["model"], path.name)
+
+    def test_same_file_name_in_two_folders(self) -> None:
+        names = ("Vis/Part.stl", "Col/Part.stl")
+        folder = self.root / self.FOLDER
+        for name, half_m in zip(names, (0.1, 0.05), strict=True):
+            self.mesh(folder / name, half_m)
+        big, small = load_model(self.model(folder, *names)).body_mass[1:]
+        self.assertAlmostEqual(big / small, 8, places=4)
+
+    def test_plain_folder_keeps_the_native_loader(self) -> None:
+        if not str(self.root).isascii():
+            self.skipTest("The temporary folder has special letters")
+        folder = self.root / "plain"
+        self.mesh(folder / "part.stl", 0.1)
+        path = self.model(folder, "part.stl").rename(folder / "model.xml")
+        with patch.object(loading, "load_spec", side_effect=AssertionError("Read in memory")):
+            self.assertEqual(load_model(path).nmesh, 1)
+
+    def test_accented_name_of_an_included_model_is_explained(self) -> None:
+        folder = self.root / self.FOLDER
+        path = self.model(folder, head='<include file="cài đặt.xml"/>')
+        (folder / "cài đặt.xml").write_text("<mujoco/>", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Rename that file"):
+            load_spec(path)
+
+    def test_missing_file_is_named_in_the_error(self) -> None:
+        path = self.model(self.root / self.FOLDER, "not here.stl")
+        with self.assertRaisesRegex(ValueError, "not here.stl"):
+            load_model(path)
+
+
+@unittest.skipUnless(find_spec("mujoco"), "Install the mujoco extra for desktop physics")
 class BipedTests(unittest.TestCase):
     """Twelve calibrated joints on supported V1, through the same servos and bridge."""
 
@@ -445,7 +571,7 @@ class BipedTests(unittest.TestCase):
         import numpy as np
 
         sim, _, body = self.assemble(self.config)
-        free = mj.MjModel.from_xml_path(str(V1))
+        free = load_model(V1)
         data = mj.MjData(free)
         for name, limits in ((n, m.limits) for n, m in body.joints.items()):
             angle = math.radians(limits.min_deg * 0.3 + limits.max_deg * 0.6)
