@@ -17,6 +17,8 @@ class JointStepController:
 
 
 def setup(ctx: RobotContext, runtime: RobotRuntime) -> None:
+    if ctx.body is not None:
+        return  # The opt-in biped controller owns all 12 joints.
     knee = JointStepController()
     ankle = JointStepController()
 

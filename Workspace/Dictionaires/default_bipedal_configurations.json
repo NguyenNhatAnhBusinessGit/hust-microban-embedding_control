@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "calibration": {
+    "delay_ms": 0.0,
+    "kp_nm_rad": 16.75821560988684,
+    "kd_nm_s_rad": 0.131330825597514,
+    "damping_nm_s_rad": 0.06,
+    "friction_nm": 0.02,
+    "backlash_deg": 0.0
+  },
+  "joints": {
+    "R_J1_Hip_Yaw": {"id": 21, "limits_rad": [-0.61087, 0.53407], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "R_J2_Hip_Roll": {"id": 22, "limits_rad": [-0.43633, 0.23213], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "R_J3_Hip_Pitch": {"id": 23, "limits_rad": [-0.66323, 0.47647], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "R_J4_Knee_Pitch": {"id": 24, "limits_rad": [0.0, 1.3439], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "R_J5_Ankle_Pitch": {"id": 25, "limits_rad": [-0.61087, 0.07679], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "R_J6_Ankle_Roll": {"id": 26, "limits_rad": [-0.43633, 0.43633], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "L_J1_Hip_Yaw": {"id": 11, "limits_rad": [-0.53407, 0.61087], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "L_J2_Hip_Roll": {"id": 12, "limits_rad": [-0.23213, 0.43633], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "L_J3_Hip_Pitch": {"id": 13, "limits_rad": [-0.66323, 0.47647], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "L_J4_Knee_Pitch": {"id": 14, "limits_rad": [0.0, 1.3439], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "L_J5_Ankle_Pitch": {"id": 15, "limits_rad": [-0.61087, 0.07679], "zero_ticks": 2048, "direction": 1, "calibration": {}},
+    "L_J6_Ankle_Roll": {"id": 16, "limits_rad": [-0.43633, 0.43633], "zero_ticks": 2048, "direction": -1, "calibration": {}}
+  }
+}

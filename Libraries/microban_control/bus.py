@@ -5,6 +5,7 @@ from threading import Lock
 from .events import FaultCode
 from .profiles import integer
 from .protocol import BusError, Frame, decode, packet
+from .simulation import SimTransport
 from .transport import Transport
 
 
@@ -13,6 +14,11 @@ class ServoBus:
         self._transport = transport
         self._lock = Lock()
         self._ids: set[int] = set()
+
+    @property
+    def simulated(self) -> bool:
+        """True for virtual servos. False means unknown, since a stream cannot tell."""
+        return isinstance(self._transport, SimTransport)
 
     def claim(self, servo_id: int) -> None:
         integer(servo_id, 0, 253)

@@ -1,4 +1,4 @@
-"""Log a short simulation from the existing event stream, without polling any device."""
+"""Log a short run from the existing event stream, without polling any device."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from threading import Lock
 
 from .controller import DeviceGroup
 from .dashboard import LiveDashboard, report_html
-from .events import ControlCommand, Event, Kind, ServoState
+from .events import ControlCommand, Event, Kind, ServoState, Source, check_source
 from .graph import Graphs
 from .profiles import positive
 from .sensors import IMU, Encoder
@@ -108,9 +108,25 @@ _WINDOW = 500
 _COLUMNS = tuple(f.name for f in fields(_Sample))
 
 
+def _resolve_source(motors: list[STS3215], source: Source | None) -> Source:
+    """Label virtual servos automatically. Never guess about any other connection."""
+    simulated = [m.simulated for m in motors]
+    if source is None:
+        if not all(simulated):
+            raise ValueError(
+                "Cannot tell whether these servos are real. "
+                'Pass source="bench" for hardware or source="simulation"'
+            )
+        return "simulation"
+    if source == "bench" and any(simulated):
+        raise ValueError('Simulated servos cannot be logged as source="bench"')
+    return check_source(source)
+
+
 class _Recorder:
-    def __init__(self, motors: dict[str, STS3215], graphs: Graphs) -> None:
+    def __init__(self, motors: dict[str, STS3215], graphs: Graphs, source: Source) -> None:
         self.motors = motors
+        self.source = source
         self.graphs = graphs
         self._lock = Lock()
         self._recent: dict[str, deque[_Sample]] = {name: deque(maxlen=_WINDOW) for name in motors}
@@ -148,7 +164,7 @@ class _Recorder:
             incidents = self.incidents[-50:] if live else self.incidents
             rows = [r for recent in self._recent.values() for r in recent] if live else self.rows
         summary = {
-            "source": "simulation",
+            "source": self.source,
             "run": folder.name,
             "label": label,
             "status": status,
@@ -191,10 +207,12 @@ def record_run(
     parameters: Mapping[str, str | float | bool] | None = None,
     graphs: Graphs | None = None,
     live: LiveDashboard | None = None,
+    source: Source | None = None,
 ) -> Generator[Path, None, None]:
-    """Capture a finite simulation. Optionally serve a rolling view on loopback.
+    """Capture a finite run. Optionally serve a rolling view on loopback.
 
-    Use distinct device names and one shared simulation clock. Own the scheduling
+    Virtual servos are labelled "simulation". Any other connection needs an explicit
+    source. Use distinct device names and one shared clock. Own the scheduling
     and shutdown in your loop. Exiting this context never moves or closes a motor.
     """
     if step_s is not None:
@@ -202,12 +220,13 @@ def record_run(
     motors = {d.name: d for d in devices if isinstance(d, STS3215)}
     if not motors:
         raise ValueError("Include at least one STS3215")
+    origin = _resolve_source(list(motors.values()), source)
     group = DeviceGroup("recorder", *devices)
     try:
         folder = root / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         folder.mkdir(parents=True, exist_ok=False)
         settings: dict[str, object] = {
-            "source": "simulation",
+            "source": origin,
             "label": label,
             "step_s": step_s,
             "servos": [asdict(m.config) for m in motors.values()],
@@ -222,7 +241,7 @@ def record_run(
             if len(matches) == 1:
                 settings[key] = asdict(matches[0].profile)
         _json(folder / "profiles.json", settings)
-        recorder = _Recorder(motors, graphs if graphs is not None else Graphs())
+        recorder = _Recorder(motors, graphs if graphs is not None else Graphs(), origin)
         if live is not None:
             live.watch(lambda: recorder.snapshot(folder, label))
         group.events.connect(recorder.record)

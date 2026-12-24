@@ -4,19 +4,41 @@ The runtime still owns sampling, dispatch and clock advancement. This context
 owns the physics session, bridge and run metadata, including on interruption.
 """
 
+import csv
 import json
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import replace
+from dataclasses import asdict, astuple, fields, replace
 from functools import partial
 from pathlib import Path
 
-from microban_control import V1_RIGHT_KNEE
+from assemblies import BipedalRigidBody, BipedConfig
+from microban_control import IMU, V1_RIGHT_KNEE, Encoder, ServoBus
 from microban_sim import DriveSample, MuJoCoSimulation, MuJoCoTransport, setup_mujoco
 
-from CoreService import RobotRuntime
+from CoreService import RobotContext, RobotRuntime
 
 from .robot import build
+
+DEFAULT_BIPED = (
+    Path(__file__).resolve().parents[1] / "Dictionaires" / "default_bipedal_configurations.json"
+)
+
+
+def _build_biped(sim: MuJoCoSimulation, config: BipedConfig) -> RobotContext:
+    bridge = MuJoCoTransport(sim, tuple(c.servo_id for c in config.servos))
+    bus = ServoBus(bridge)
+    body = BipedalRigidBody(config, bus, clock=sim.now, inertia=sim.body_inertia)
+    knee = body.right.knee.pitch
+    return RobotContext(
+        bridge,
+        bus,
+        knee,
+        body.left.ankle.roll,
+        Encoder("knee-encoder", knee.config.encoder, clock=sim.now),
+        IMU("pelvis-imu", clock=sim.now),
+        body=body,
+    )
 
 
 @contextmanager
@@ -26,14 +48,23 @@ def mujoco_bench(
     model: Path | None = None,
     delay_ms: int = 0,
     supported_v1: bool = False,
+    biped: BipedConfig | None = None,
 ) -> Iterator[MuJoCoSimulation]:
+    if biped is not None:
+        supported_v1 = True
+        if delay_ms:
+            raise ValueError("Set delay_ms on biped profiles, not twice")
     with ExitStack() as stack:
         sim = stack.enter_context(setup_mujoco(model, delay_ms=delay_ms, supported_v1=supported_v1))
         # The gravity-loaded 30° step settles about 0.6° short under the V1 PD model.
         # Use the lab's 1° endpoint criterion only for the simulated V1 knee.
-        robot = build(
-            transport_factory=partial(MuJoCoTransport, sim),
-            knee_profile=replace(V1_RIGHT_KNEE, tolerance_deg=1.0),
+        robot = (
+            _build_biped(sim, biped)
+            if biped is not None
+            else build(
+                transport_factory=partial(MuJoCoTransport, sim),
+                knee_profile=replace(V1_RIGHT_KNEE, tolerance_deg=1.0),
+            )
         )
         bridge = robot.sim
         if not isinstance(bridge, MuJoCoTransport):
@@ -59,12 +90,16 @@ def mujoco_bench(
 
         torque = runtime.graphs.create_graph("Applied torque (simulated)", unit="N·m")
         target = runtime.graphs.create_graph("Target after delay", unit="°")
+        effective = runtime.graphs.create_graph("Target after backlash", unit="°")
+        requested = runtime.graphs.create_graph("Requested torque (simulated)", unit="N·m")
         clipped = runtime.graphs.create_graph("Time clipped in preceding tick", unit="ms")
         previous: dict[str, float] = {}
+        samples: list[DriveSample] = []
 
         def plot(sample: DriveSample) -> None:
             if sample.joint not in controlled:
                 return
+            samples.append(sample)
             if sample.target_deg is not None and sample.target_since_s is not None:
                 # Keep a sharp edge at the physics substep where a delayed target changed.
                 last = previous.get(sample.joint)
@@ -75,6 +110,9 @@ def mujoco_bench(
                     previous[sample.joint] = sample.target_deg
                 target.add_value(sample.time_s, sample.target_deg, series=sample.joint)
             torque.add_value(sample.time_s, sample.torque_nm, series=sample.joint)
+            requested.add_value(sample.time_s, sample.requested_nm, series=sample.joint)
+            if sample.effective_target_deg is not None:
+                effective.add_value(sample.time_s, sample.effective_target_deg, series=sample.joint)
             clipped.add_value(sample.time_s, sample.clipped_ms, series=sample.joint)
 
         sim.stepped.connect(plot)
@@ -83,7 +121,23 @@ def mujoco_bench(
             yield sim
         finally:
             if runtime.folder is not None:
+                with (runtime.folder / "drives.csv").open(
+                    "x", encoding="utf-8", newline=""
+                ) as trace:
+                    writer = csv.writer(trace)
+                    writer.writerow(f.name for f in fields(DriveSample))
+                    writer.writerows(astuple(sample) for sample in samples)
                 with (runtime.folder / "mujoco.json").open("x", encoding="utf-8") as out:
                     json.dump(
-                        {**sim.summary(), "held_at_zero_deg": held}, out, indent=2, allow_nan=False
+                        {
+                            **sim.summary(),
+                            "held_at_zero_deg": held,
+                            "biped": biped is not None,
+                            "final_body": asdict(robot.body.inertial_state())
+                            if robot.body
+                            else None,
+                        },
+                        out,
+                        indent=2,
+                        allow_nan=False,
                     )

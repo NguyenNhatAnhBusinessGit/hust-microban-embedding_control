@@ -81,7 +81,7 @@ class DeviceTests(unittest.TestCase):
     def test_journal_plot_and_isolated_samples(self) -> None:
         sim = SimTransport()
         servo = STS3215(ServoBus(sim), ServoConfig(1), clock=sim.now)
-        trace = JointTrace(servo.name)
+        trace = JointTrace(servo.name, source="simulation")
         servo.events.connect(trace.record)
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

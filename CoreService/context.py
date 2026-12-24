@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from assemblies import BipedalRigidBody
 from microban_control import IMU, STS3215, Encoder, ServoBus, SimTransport
 
 
@@ -14,9 +15,12 @@ class RobotContext:
     encoder: Encoder
     imu: IMU
     extra_motors: tuple[STS3215, ...] = ()
+    body: BipedalRigidBody | None = None
 
     @property
     def motors(self) -> tuple[STS3215, ...]:
+        if self.body is not None:
+            return self.body.motors
         return self.knee, self.ankle, *self.extra_motors
 
     def motor(self, name: str) -> STS3215:
@@ -31,9 +35,11 @@ class RobotContext:
         return *self.motors, self.encoder, self.imu
 
     def read(self) -> None:
-        knee = self.knee.poll()
-        for motor in (self.ankle, *self.extra_motors):
+        for motor in self.motors:
             motor.poll()
+        knee = self.knee.latest
+        if knee is None:
+            raise RuntimeError("Missing knee sample")
         # The offline bench mirrors knee ticks and a stationary body-frame IMU.
         self.encoder.update(knee.position_ticks)
         self.imu.update((0, 0, 9.80665), (0, 0, 0))

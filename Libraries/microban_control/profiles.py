@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from math import degrees, isfinite
 from typing import Literal
 
+from equations import CalibrationProfile
+
 Vec3 = tuple[float, float, float]
 
 
@@ -161,12 +163,15 @@ class ActuatorControlProfile:
 class ActuatorProfile(ActuatorControlProfile):
     monitor: MonitorProfile = MonitorProfile()
     model: MotorSpec | None = None
+    calibration: CalibrationProfile | None = None
 
     def __post_init__(self) -> None:
         ActuatorControlProfile.__post_init__(self)
         require_instance(self.monitor, MonitorProfile)
         if self.model is not None:
             require_instance(self.model, MotorSpec)
+        if self.calibration is not None:
+            require_instance(self.calibration, CalibrationProfile)
 
 
 # Simulator exercise thresholds. These are not physical protection settings.

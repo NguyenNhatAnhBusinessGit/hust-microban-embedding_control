@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "embedding_control"
-version = "0.6.1"
+version = "0.7.0"
 description = "Typed actuators, sensor signals and offline STS3215 experiments"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,7 +16,7 @@ serial = ["pyserial==3.5"]
 dev = ["mypy>=1.14", "ruff>=0.9", "wheel", "setuptools>=77", "wasmtime>=30"]
 
 [tool.setuptools]
-packages = ["CoreService", "microban_control", "microban_signals", "microban_sim", "microban_sim.mujoco", "objects", "utilities"]
+packages = ["CoreService", "microban_control", "microban_signals", "microban_sim", "microban_sim.mujoco", "objects", "utilities", "assemblies", "parts", "equations"]
 package-dir = {"" = "Libraries", "CoreService" = "CoreService"}
 
 [tool.setuptools.package-data]

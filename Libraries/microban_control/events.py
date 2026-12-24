@@ -2,8 +2,21 @@
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import Literal, get_args
 
 from .profiles import Vec3
+
+# Where a run's readings came from, in the vocabulary of the team's trial format.
+# "bench" is real hardware. "synthetic" is made-up data, such as a known test case.
+Source = Literal["simulation", "synthetic", "bench"]
+SOURCES: tuple[Source, ...] = get_args(Source)
+
+
+def check_source(value: object) -> Source:
+    for source in SOURCES:
+        if value == source:
+            return source
+    raise ValueError(f"Unknown data source {value!r}. Use one of {', '.join(SOURCES)}")
 
 
 class FaultCode(str, Enum):

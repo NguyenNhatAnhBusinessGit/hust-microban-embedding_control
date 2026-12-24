@@ -25,6 +25,18 @@
       "justMyCode": true
     },
     {
+      "name": "embedding_control • 12 joints + calibration demo",
+      "osx": { "python": "${workspaceFolder}/.venv/bin/mjpython" },
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "args": ["--biped", "--viewer", "--delay-ms", "15", "--backlash-deg", "0.8", "--seconds", "10"],
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
       "name": "embedding_control • MuJoCo + live telemetry",
       "osx": { "python": "${workspaceFolder}/.venv/bin/python" },
       "type": "debugpy",

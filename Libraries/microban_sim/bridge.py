@@ -44,7 +44,10 @@ class MuJoCoTransport(SimTransport):
             raise ValueError(f"Joint already bound: {joint}")
         if servo.latest is not None:
             raise ValueError("Bind before the first servo read")
-        self.simulation.register_joint(joint)
+        self.simulation.register_joint(joint, servo.calibration)
+        lo, hi = self.simulation.joint_limits_deg(joint)
+        if servo.limits.min_deg < lo - 1e-9 or servo.limits.max_deg > hi + 1e-9:
+            raise ValueError(f"Servo limits exceed model limits for {joint}")
         binding = _Binding(servo, joint)
         self._reflect(binding)
 

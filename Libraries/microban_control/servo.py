@@ -37,6 +37,10 @@ class STS3215(Actuator[ServoState]):
     def servo_id(self) -> int:
         return self.config.servo_id
 
+    @property
+    def simulated(self) -> bool:
+        return self._bus.simulated
+
     def ping(self) -> bool:
         """A valid status reply proves connectivity. A fault may still be active."""
         result = self._io(lambda: self._bus.ping(self.servo_id))

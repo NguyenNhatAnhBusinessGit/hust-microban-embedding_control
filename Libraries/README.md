@@ -6,6 +6,8 @@ A small Python library for experimenting with two virtual STS3215 servos, a sing
 
 For the optional desktop backend, see [MuJoCo simulation and servo bindings](microban_sim/README.md). The base package can run without native simulation dependencies.
 
+For the 12-joint body, its parts and simulated drive losses, see the [calibration guide](equations/CALIBRATION.md).
+
 For the normal workspace, follow the [first run](../README.md). The two examples below own their simulation clocks and run separately. Double-click [practice.cmd](../Workspace/Examples/practice.cmd) or run this from the project root.
 
 ```powershell
@@ -24,7 +26,7 @@ In your own file, import `record_run` from `microban_control` and wrap your exis
 
 | File | What it records |
 | --- | --- |
-| `profiles.json` | Model, calibration, limits, monitoring, nominal step and your parameters |
+| `profiles.json` | Source, model, calibration, limits, monitoring, nominal step and your parameters |
 | `events.jsonl` | One event per line, flushed during the run. Includes reads, accepted writes, limits, faults, recovery and any attached encoder or IMU samples |
 | `samples.csv` | One row per fresh servo reading, including time, actual sample interval, active goal, command, angle, error, ticks, speed, voltage, current, temperature, load, status and active faults |
 | `summary.json` | Sample counts, per-motor tracking errors, peaks, timing, event counts and completion status |
@@ -34,6 +36,35 @@ In your own file, import `record_run` from `microban_control` and wrap your exis
 A control tick reads feedback before writing its next command. A CSV reading uses the goal and acknowledged command already active at that time. An initial reading without a command has blank goal and error. Signed error is **goal minus measured angle** in degrees. Statistics include all commanded samples, even during a fault. For a controller's exact input and output in one record, inspect `commanded` events for `sample_time_s`, `measured_deg`, `goal_deg`, `target_deg` (output), `dt_s` and `controller`.
 
 Use this for short offline runs. Samples are held in memory until the context exits, including during usual Python exceptions. A forced process kill can leave just the setup and partial event journal. Completion means the recording context exited normally. Check the incident list separately. The logger never stops a servo. Keep shutdown in your own `finally` block.
+
+### Label where the data came from
+
+Every run records a `source` in `profiles.json`, `summary.json` and the report header.
+
+| Source | Use it for | How it is set |
+| --- | --- | --- |
+| `simulation` | Virtual servos, including MuJoCo | Automatic |
+| `bench` | Real hardware | Pass `source="bench"` |
+| `synthetic` | Made-up data, such as a test with a known answer | Pass `source="synthetic"` |
+
+A serial stream cannot show whether a real servo is on the other end. `record_run` therefore refuses to start on one until you pass a source. It also refuses to label virtual servos as `bench`. `JointTrace` always needs a source. The names match the team's trial format.
+
+### Load a saved run
+
+```python
+from microban_control import load_run
+
+run = load_run("runs/20261224T071421032131Z")
+print(run.source, run.status, run.label)
+for command in run.commands["R_J4_Knee_Pitch"]:
+    print(command.time_s, command.target_deg)
+for sample in run.samples["R_J4_Knee_Pitch"]:
+    print(sample.time_s, sample.position_deg)
+```
+
+Use your own folder name. `samples` and `commands` are keyed by servo name, `encoders` and `imus` by sensor name. `events` keeps everything in the logged order, including faults and stops. The records are the same types that were logged. Check `run.source` before you mix or compare runs.
+
+`status` is `complete`, `interrupted` after an exception, or `partial` if the process was killed or is still recording. A partial run loads up to its last whole event. A damaged run raises `ValueError` with the file and line. Loading never changes the folder.
 
 ## Timestamped graphs
 

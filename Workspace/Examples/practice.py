@@ -31,7 +31,7 @@ def main() -> None:
     rig = DeviceGroup("practice", knee, ankle, encoder, imu)
 
     step_s = 0.02
-    trace = JointTrace(knee.name)
+    trace = JointTrace(knee.name, source="simulation")
     rig.events.connect(trace.record)
     knee.target_reached.connect(
         lambda e: print(f"{e.time_s:.2f}s  Knee reached {e.target_deg:g} deg")

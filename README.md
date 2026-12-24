@@ -56,6 +56,16 @@ The native window and live browser plots show the same 30-second session. The te
 
 Add `--seconds 60` or `--delay-ms 20` to `main.py --viewer` to change the duration or command delay. If a machine lacks a working 3D display, use the [two-joint bench](#run-the-controller-against-mujoco). See [viewer behavior and model credits](Libraries/microban_sim/README.md#passive-3d-viewer) for custom models and the nonblocking Python API.
 
+## Drive all 12 joints with latency and backlash
+
+Add `--biped` to command both legs. This example gives every joint 15 ms of command delay and 0.8° of backlash. You can also select **12 joints + calibration demo** in VS Code.
+
+```powershell
+.\.venv\Scripts\python.exe main.py --biped --viewer --delay-ms 15 --backlash-deg 0.8 --seconds 10
+```
+
+Edit the motion in [biped.py](Workspace/Systems/biped.py) and the per-joint values in the [default configuration](Workspace/Dictionaires/default_bipedal_configurations.json). See the [calibration guide](Libraries/equations/CALIBRATION.md) for the equations, units and limits. If Python cannot find `assemblies` after a pull, repeat the install command above once.
+
 ## Run your first experiment
 
 Use Python 3.10 or newer. These commands use Python 3.13 in PowerShell from the repository root.
@@ -197,6 +207,8 @@ The runtime reads the devices, checks their health, runs the controllers and sen
 | Change the 100 Hz clock or run length | [main.py](main.py) |
 | Change IDs, joint direction or profiles | [Workspace/Init/robot.py](Workspace/Init/robot.py) |
 | Change the 50 Hz control law or goals | [Workspace/Systems/control.py](Workspace/Systems/control.py) |
+| Command hips, knees and ankles on the full V1 | [Workspace/Systems/biped.py](Workspace/Systems/biped.py) |
+| Change latency, friction, damping or backlash | [Calibration guide](Libraries/equations/CALIBRATION.md) |
 | Display measurements or listen for faults | [Workspace/Systems/telemetry.py](Workspace/Systems/telemetry.py) |
 | Run a standalone loop or simulate an overload | [Examples and logging](Libraries/README.md) |
 | Understand scheduling and device ownership | [Architecture](agents/DESIGN.md) |

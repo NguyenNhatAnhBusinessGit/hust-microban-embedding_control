@@ -11,7 +11,7 @@ from typing import TextIO
 from microban_signals import Connection
 
 from .device import EventSource
-from .events import Event, Fault, Kind, ServoState
+from .events import Event, Fault, Kind, ServoState, Source, check_source
 
 
 class EventLog:
@@ -53,10 +53,11 @@ class EventLog:
 
 
 class JointTrace:
-    """Collect one uninterrupted simulated trial. Raw dropouts stay in EventLog."""
+    """Collect one uninterrupted trial. Raw dropouts stay in EventLog."""
 
-    def __init__(self, device: str) -> None:
+    def __init__(self, device: str, *, source: Source) -> None:
         self.device = device
+        self.source = check_source(source)
         self._active: set[str] = set()
         self._rows: list[tuple[ServoState, str]] = []
 
@@ -97,9 +98,9 @@ class JointTrace:
         return result
 
     def export(self, path: Path, *, joint: str, suggested_id: int, run: str) -> None:
-        """Use the team's simulation log contract. No hardware ID is inferred."""
+        """Use the team's trial log contract. No hardware ID is inferred."""
         obj = dict(
-            source="simulation",
+            source=self.source,
             joint=joint,
             suggested_id=suggested_id,
             run=run,
@@ -137,7 +138,7 @@ class JointTrace:
             out.write(
                 '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="375" viewBox="0 0 800 375">'
                 '<rect width="800" height="375" fill="#101d2d"/><g font-family="Segoe UI,sans-serif" fill="#e5edf7">'
-                f'<text x="32" y="34" font-size="21">{escape(self.device)} · simulated position (deg)</text>'
+                f'<text x="32" y="34" font-size="21">{escape(self.device)} · {self.source} position (deg)</text>'
                 '<text x="70" y="64" fill="#ffba69">Command</text><text x="176" y="64" fill="#48ddcd">Encoder</text>'
             )
             for i in range(5):

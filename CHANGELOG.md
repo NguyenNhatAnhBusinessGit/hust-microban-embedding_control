@@ -1,5 +1,16 @@
 # Update log
 
+## 0.7.0 · 2026-12-24 · Biped assembly and calibration profiles
+
+- **After pulling**, run the Start V1 file with `--install-only` or repeat `python -m pip install -e ".[mujoco]"` once. The new `parts`, `assemblies` and `equations` packages need to be registered in an existing `.venv`.
+- `main.py --biped` drives all 12 joints of supported V1. `Hip`, `Knee` and `Ankle` have their own commands and share the servos held by `BipedalRigidBody`. A rejected axis cancels the whole tick.
+- Each joint has a [calibration profile](Libraries/equations/CALIBRATION.md) with command delay, position gains, damping, friction and backlash. Set them in the [default configuration](Workspace/Dictionaires/default_bipedal_configurations.json) or try `--delay-ms` and `--backlash-deg`. The defaults are unmeasured.
+- `BipedConfig` converts to and from 4 or 49 search parameters in preparation for CMA-ES. The optimizer is not included.
+- Every run is labelled `simulation`, `synthetic` or `bench` for real hardware. Virtual servos are labelled automatically. Recording over any other connection needs an explicit `source`, and `JointTrace` now requires one.
+- [`load_run`](Libraries/README.md#load-a-saved-run) reads a saved run back into typed commands, samples and events, including runs cut off by a crash.
+- MuJoCo runs now save `drives.csv` and plot the target after backlash and the requested torque. Existing two-joint results are unchanged.
+- Binding a servo whose limits exceed the MJCF joint range now fails at startup.
+
 ## 0.6.1 · 2026-12-23 · Desktop setup
 
 - Double-click [Start V1.cmd](Start%20V1.cmd) on Windows or [Start V1.command](Start%20V1.command) on macOS. Both [shortcuts](README.md#start-with-one-double-click) prepare a local Python environment, install all project extras and verify the bundled V1 model before launch.

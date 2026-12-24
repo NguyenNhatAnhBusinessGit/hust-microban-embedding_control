@@ -2,24 +2,42 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import io
 import json
+import math
 import subprocess
 import sys
 import unittest
 import xml.etree.ElementTree as ET
 from contextlib import redirect_stdout
+from dataclasses import replace
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from microban_control import STS3215, V1_RIGHT_KNEE, CommandRejected, ServoBus, ServoConfig
-from microban_sim import DriveSample, MuJoCoTransport, open_interface, setup_mujoco
+from assemblies import JOINT_NAMES, BipedalRigidBody, BipedConfig
+from equations import CalibrationProfile
+from microban_control import (
+    STS3215,
+    V1_RIGHT_KNEE,
+    CommandRejected,
+    ServoBus,
+    ServoConfig,
+    load_run,
+)
+from microban_sim import (
+    DriveSample,
+    MuJoCoSimulation,
+    MuJoCoTransport,
+    open_interface,
+    setup_mujoco,
+)
 
-from CoreService import RobotRuntime
-from Workspace.Init.mujoco_bench import mujoco_bench
+from CoreService import RobotContext, RobotRuntime
+from Workspace.Init.mujoco_bench import DEFAULT_BIPED, mujoco_bench
 
 KNEE = "R_J4_Knee_Pitch"
 ANKLE = "L_J6_Ankle_Roll"
@@ -257,3 +275,190 @@ class SimulationTests(unittest.TestCase):
             for motor in summary["motors"].values():
                 self.assertNotIn("commanded", motor["events"])
                 self.assertEqual(motor["events"]["stopped"], 1)
+
+
+@unittest.skipUnless(find_spec("mujoco"), "Install the mujoco extra for desktop physics")
+class BipedTests(unittest.TestCase):
+    """Twelve calibrated joints on supported V1, through the same servos and bridge."""
+
+    def setUp(self) -> None:
+        self.config = BipedConfig.load(DEFAULT_BIPED)
+
+    def assemble(
+        self, config: BipedConfig
+    ) -> tuple[MuJoCoSimulation, MuJoCoTransport, BipedalRigidBody]:
+        sim = setup_mujoco(supported_v1=True)
+        self.addCleanup(sim.close)
+        bridge = MuJoCoTransport(sim, tuple(c.servo_id for c in config.servos))
+        self.addCleanup(bridge.close)
+        body = BipedalRigidBody(config, ServoBus(bridge), clock=sim.now, inertia=sim.body_inertia)
+        for motor in body.motors:
+            self.addCleanup(motor.close)
+            bridge.sync_servo(motor)
+        return sim, bridge, body
+
+    def test_joint_loss_and_range_come_from_its_own_profile(self) -> None:
+        knee = CalibrationProfile(damping_nm_s_rad=0.2, friction_nm=0.07)
+        sim, bridge, body = self.assemble(self.config.with_calibration(KNEE, knee))
+        model = sim.get_model()
+        for name in JOINT_NAMES:
+            with self.subTest(joint=name):
+                expected = knee if name == KNEE else CalibrationProfile()
+                dof = int(model.joint(name).dofadr[0])
+                self.assertEqual(body.joints[name].calibration, expected)
+                self.assertEqual(sim.calibration(name), expected)
+                self.assertEqual(model.dof_damping[dof], expected.damping_nm_s_rad)
+                self.assertEqual(model.dof_frictionloss[dof], expected.friction_nm)
+                lo, hi = sim.joint_limits_deg(name)
+                self.assertAlmostEqual(body.joints[name].limits.min_deg, lo)
+                self.assertAlmostEqual(body.joints[name].limits.max_deg, hi)
+        with self.assertRaisesRegex(ValueError, "Conflicting calibration"):
+            sim.register_joint(KNEE, CalibrationProfile())
+        with setup_mujoco() as bench:
+            transport = MuJoCoTransport(bench, (1,))
+            motor = STS3215(ServoBus(transport), ServoConfig(1), clock=bench.now)
+            self.addCleanup(motor.close)
+            with self.assertRaisesRegex(ValueError, "exceed model limits"):
+                transport.sync_servo(motor, KNEE)
+
+    def test_reversal_inside_the_play_leaves_the_joint_still(self) -> None:
+        def reverse(backlash_deg: float) -> list[DriveSample]:
+            profile = replace(self.config.calibrations[KNEE], backlash_deg=backlash_deg)
+            sim, bridge, body = self.assemble(self.config.with_calibration(KNEE, profile))
+            knee: list[DriveSample] = []
+            sim.stepped.connect(lambda s: knee.append(s) if s.joint == KNEE else None)
+            ends = []
+            for goal in (20, 19, 15):
+                body.home()
+                body.right.knee.flex(goal)
+                for _ in range(10):
+                    bridge.advance(0.1)
+                    for motor in body.motors:
+                        motor.poll()
+                ends.append(knee[-1])
+            return ends
+
+        up, inside, past = reverse(2)
+        # Servo targets are quantized to 360/4096 degrees before the drive sees them.
+        for sample, expected in ((up, 19), (inside, 19), (past, 16)):
+            self.assertIsNotNone(sample.effective_target_deg)
+            self.assertAlmostEqual(sample.effective_target_deg or 0, expected, delta=0.05)
+        self.assertAlmostEqual(inside.position_deg, up.position_deg, delta=0.01)
+        self.assertLess(past.position_deg, inside.position_deg - 2)
+        ideal_up, ideal_inside, _ = reverse(0)
+        self.assertLess(ideal_inside.position_deg, ideal_up.position_deg - 0.5)
+
+    def test_stop_discards_commands_waiting_in_the_delay_line(self) -> None:
+        sim, bridge, body = self.assemble(self.config.with_overrides(delay_ms=30))
+        last: dict[str, DriveSample] = {}
+        sim.stepped.connect(lambda s: last.__setitem__(s.joint, s))
+        body.home()
+        body.right.knee.flex(40)
+        bridge.advance(0.02)
+        encoder = body.right.knee.pitch.config.encoder
+        self.assertEqual(last[KNEE].command_deg, encoder.angle(encoder.ticks(40)))
+        self.assertAlmostEqual(last[KNEE].target_deg or 0, 0, delta=0.05)
+        for motor in body.motors:
+            motor.stop()
+        bridge.advance(0.05)
+        self.assertFalse(sim.get_data().ctrl.any())
+        self.assertIsNone(last[KNEE].target_deg)
+        for motor in body.motors:
+            motor.poll()
+        # A restart begins at the observed pose. The cancelled 40 degrees must not resurface.
+        resting = sim.position_deg(KNEE)
+        body.home()
+        bridge.advance(0.02)
+        self.assertAlmostEqual(last[KNEE].target_deg or 0, resting, delta=0.05)
+        bridge.advance(0.02)
+        self.assertEqual(last[KNEE].target_deg, 0)
+
+    def test_one_axis_past_its_limit_cancels_the_whole_tick(self) -> None:
+        runtime = RobotRuntime()
+        runtime.load_systems("Workspace.Systems")
+        robots: list[RobotContext] = []
+        runtime.on_ready.once(robots.append)
+
+        def overreach(dt_s: float) -> None:
+            body = robots[0].body
+            assert body is not None
+            body.left.ankle.set_pose(pitch_deg=0, roll_deg=30)
+
+        runtime.connect_control(overreach, priority=10)
+        with TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            with (
+                self.assertRaisesRegex(CommandRejected, "Outside"),
+                mujoco_bench(runtime, biped=self.config),
+            ):
+                runtime.start(seconds=0.1, root=Path(tmp))
+            folder = next(Path(tmp).iterdir())
+            motors = json.loads((folder / "summary.json").read_text())["motors"]
+            self.assertEqual(json.loads((folder / "mujoco.json").read_text())["elapsed_s"], 0)
+        self.assertEqual(tuple(motors), JOINT_NAMES)
+        for name, motor in motors.items():
+            with self.subTest(joint=name):
+                self.assertNotIn("commanded", motor["events"])
+                self.assertEqual(motor["events"]["stopped"], 1)
+
+    def test_workspace_drives_all_joints_with_latency_and_backlash(self) -> None:
+        runtime = RobotRuntime()
+        runtime.load_systems("Workspace.Systems")
+        config = self.config.with_overrides(delay_ms=15, backlash_deg=0.8)
+        with TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            with mujoco_bench(runtime, biped=config) as sim:
+                folder = runtime.start(seconds=1, root=Path(tmp))
+                self.assertEqual(sim.get_data().ncon, 0)
+            info = json.loads((folder / "mujoco.json").read_text())
+            motors = json.loads((folder / "summary.json").read_text())["motors"]
+            with (folder / "drives.csv").open(encoding="utf-8", newline="") as trace:
+                rows = list(csv.DictReader(trace))
+            saved = load_run(folder)
+        self.assertEqual((saved.source, saved.status), ("simulation", "complete"))
+        self.assertEqual(tuple(saved.samples), JOINT_NAMES)
+        self.assertEqual({len(s) for s in saved.samples.values()}, {101})
+        self.assertEqual({len(c) for c in saved.commands.values()}, {50})
+        self.assertTrue(info["biped"])
+        self.assertEqual(info["held_at_zero_deg"], [])
+        self.assertAlmostEqual(info["final_body"]["mass_kg"], 1.92116, places=5)
+        self.assertEqual(set(info["joints"]), set(JOINT_NAMES))
+        self.assertEqual(len(rows), 12 * 100)
+        for name in JOINT_NAMES:
+            with self.subTest(joint=name):
+                self.assertEqual(info["joints"][name]["effective_delay_ms"], 15)
+                self.assertEqual(info["joints"][name]["calibration"]["backlash_deg"], 0.8)
+                self.assertEqual(motors[name]["events"]["commanded"], 50)
+                self.assertEqual(motors[name]["faulted_samples"], 0)
+                joint = [row for row in rows if row["joint"] == name]
+                slack = [
+                    abs(float(r["effective_target_deg"]) - float(r["target_deg"])) for r in joint
+                ]
+                self.assertAlmostEqual(max(slack), 0.4)
+                self.assertTrue(all(abs(float(r["torque_nm"])) <= 0.980665 for r in joint))
+        with (
+            self.assertRaisesRegex(ValueError, "not twice"),
+            mujoco_bench(RobotRuntime(), biped=config, delay_ms=5),
+        ):
+            pass
+
+    def test_body_inertia_matches_the_free_model_mass_matrix(self) -> None:
+        import mujoco as mj
+        import numpy as np
+
+        sim, _, body = self.assemble(self.config)
+        free = mj.MjModel.from_xml_path(str(V1))
+        data = mj.MjData(free)
+        for name, limits in ((n, m.limits) for n, m in body.joints.items()):
+            angle = math.radians(limits.min_deg * 0.3 + limits.max_deg * 0.6)
+            sim.get_data().qpos[sim.get_model().joint(name).qposadr[0]] = angle
+            data.qpos[free.joint(name).qposadr[0]] = angle
+        mj.mj_forward(free, data)
+        mass = np.zeros((free.nv, free.nv))
+        mj.mj_fullM(free, mass, data.qM)
+        state = body.inertial_state()
+        self.assertAlmostEqual(state.mass_kg, mass[0, 0])
+        com = np.array(state.com_m) - sim.get_model().body("Pelvis").pos
+        # Shift the central tensor to the pelvis origin, where MuJoCo expresses it.
+        shifted = np.array(state.inertia_kg_m2) + state.mass_kg * (
+            (com @ com) * np.eye(3) - np.outer(com, com)
+        )
+        np.testing.assert_allclose(shifted, mass[3:6, 3:6], atol=1e-12)

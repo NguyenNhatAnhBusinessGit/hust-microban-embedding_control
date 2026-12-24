@@ -14,13 +14,17 @@ This is the design contract for the offline Python workspace. See the [agent wor
 | Share observations | [RobotContext](../CoreService/context.py) | Read every registered motor once per frame, update sensors and check health. Pass the context into each system. |
 | Schedule and stop | [RobotRuntime](../CoreService/runtime.py) and [Scheduler](../CoreService/scheduler.py) | Register callbacks, order phases, stage writes, stop devices and release subscriptions. |
 | Control a joint | [control.py](../Workspace/Systems/control.py) | Give each joint an independent controller. Its `step` owns the control math and any controller memory. Its `setup` wires the objects to the clock. |
+| Command a body part | [parts](../Libraries/parts/__init__.py) and [biped.py](../Workspace/Systems/biped.py) | Hip, Knee and Ankle translate anatomical commands into servo targets. They borrow servos and hold no state. All axes are validated before any is staged. |
+| Assemble the biped | [BipedalRigidBody](../Libraries/assemblies/bipedal_rigidbody.py) and [BipedConfig](../Libraries/assemblies/config.py) | The body creates the 12 servos for one run and exposes them as parts. The config is immutable and owns topology, limits and search vectors. Neither one advances physics. |
+| Simulate drive losses | [DriveDynamics](../Libraries/equations/calibration_parameters.py) | One instance per joint and session owns its delay line and backlash state. See the [equations](../Libraries/equations/CALIBRATION.md). |
 | Observe a joint | [telemetry.py](../Workspace/Systems/telemetry.py) | Subscribe to device events or display a cached sample. Keep display code separate from control decisions. |
 | Plot a signal | [Graphs](../Libraries/microban_control/graph.py) | One registry per runtime. Give each graph a unique name and a unit. Bind timestamped signals in setup. The runtime disconnects plot bindings on exit. |
 | View a live run | [LiveDashboard](../Libraries/microban_control/dashboard.py) | The launch context owns the optional loopback server. It reads recorder snapshots at display rate and closes after the final report. |
 | Device behavior | [Device](../Libraries/microban_control/device.py), [Actuator](../Libraries/microban_control/actuator.py) and [STS3215](../Libraries/microban_control/servo.py) | Device owns sample freshness and faults. Actuator checks motion requests. The model driver converts units and handles registers. |
 | Transport | [ServoBus](../Libraries/microban_control/bus.py) | Own request serialization and ID claims. Keep packet and register details behind the driver. |
 | Optional desktop physics | [MuJoCo initializer](../Workspace/Init/mujoco_bench.py) and [microban_sim](../Libraries/microban_sim/README.md) | Connect each motor once to a named hinge. Advance physics only via the transport. The initializer owns bindings, session metadata and teardown. |
-| Run evidence | [record_run](../Libraries/microban_control/runlog.py) | Listen to existing device events and write the journal, CSV, summary and HTML report. |
+| Run evidence | [record_run](../Libraries/microban_control/runlog.py) | Listen to existing device events and write the journal, CSV, summary and HTML report. Own the run's `source` label. Virtual servos are labelled automatically and any other connection must be labelled by the caller. |
+| Reuse a saved run | [load_run](../Libraries/microban_control/runreader.py) | Rebuild the typed events from the journal. Read only. A new event kind or payload needs an entry here. |
 
 Keep dependencies flowing from workspace scripts into services and libraries. The runtime discovers systems at startup. Libraries must be usable without importing the team's active workspace. Put reusable controller classes outside the auto-loaded systems directory. Keep math independent of I/O. Pass dependencies explicitly and avoid global mutable registries.
 
@@ -37,7 +41,7 @@ Add extra simulated servos through `EXTRA_SERVOS` in the initializer. Each devic
 
 The [viewer](../Libraries/microban_control/report.html) uses the same payload for rolling snapshots and saved reports. Preserve the device timestamp for each graph point. Keep raw, timestamped custom traces in `graphs.json`. Live mode adds wall-clock pacing to the existing tick loop. The HTTP worker only reads copies and has no control endpoint. Never poll a device or schedule a control update to service a viewer request.
 
-Keep native MuJoCo imports behind the optional desktop setup. The base launch and shared controllers must work without the extra. The bridge listens to `commanded` and `stopped`, verifies acknowledgements in `advance`, then reflects physics into cached virtual registers for the next read. Do not step from a signal, telemetry listener or controller. Keep the single owner of physics time even with several servos. Keep the two supported joints separate from full-body gait results. Run tests with and without the optional dependency when changing either path.
+Keep native MuJoCo imports behind the optional desktop setup. The base launch and shared controllers must work without the extra. The bridge listens to `commanded` and `stopped`, verifies acknowledgements in `advance`, then reflects physics into cached virtual registers for the next read. Do not step from a signal, telemetry listener or controller. Keep the single owner of physics time even with several servos. A joint without a calibration profile keeps the losses in its MJCF. `--biped` sets `ctx.body`, which makes [biped.py](../Workspace/Systems/biped.py) the only joint writer. `ctx.knee` and `ctx.ankle` then refer to the right knee pitch and left ankle roll. Keep supported-pelvis runs separate from full-body gait results. Run tests with and without the optional dependency when changing either path.
 
 The V1 viewer is an observer. Publish one snapshot after each completed integration interval. Keep the native model and data private to the display worker. Never block a tick on rendering. The optional desktop launcher runs only as a script entry point. Importing `control.py` must never spawn a process or open a window.
 
@@ -78,7 +82,9 @@ Signals run synchronously and isolate exceptions. Put required interlocks in the
 | PIDProfile | optional host-side gains | an offline experiment |
 | ActuatorControlProfile | joint limits, PID option, target tolerance and deadline | motion policy |
 | MonitorProfile | maximum sample age and optional thresholds | detect stale or overloaded devices |
-| ActuatorProfile | named control profile plus monitoring and model data | a reusable preset |
+| ActuatorProfile | named control profile plus monitoring, model and calibration data | a reusable preset |
+| CalibrationProfile | simulated delay, gains, damping, friction and backlash | one joint of the biped |
+| BipedConfig | the 12 servo configurations in canonical order | one CMA-ES candidate |
 | EncoderProfile | counts per turn, zero and sign | absolute joint angle |
 | IMUProfile | frame name, axis biases and measurement ranges | body-frame telemetry |
 
@@ -90,4 +96,4 @@ The [FEETECH C018 model page](https://ftservo.github.io/ftservo-wiki/en/products
 
 The [signal API](https://data-oriented-house.github.io/LemonSignal/classes/signal.html) and [connection lifecycle](https://data-oriented-house.github.io/LemonSignal/classes/connection.html) inspired the Python signal utility. The local implementation uses a single typed payload and synchronous callbacks.
 
-The bench uses virtual IDs 1 and 2. The encoder mirrors knee ticks and the IMU receives a stationary sample. These are simulated inputs. The optional [Velxio check](../tools/check_velxio.py) uses a separate local project. Its split UART, automatic torque enable, estimated current and fixed temperature belong to that specific chip simulation. Keep software thresholds and physical validation results separate.
+The bench uses virtual IDs 1 and 2. The biped uses the team's proposed IDs, 11–16 on the left and 21–26 on the right. Its calibration values are unmeasured. The encoder mirrors knee ticks and the IMU receives a stationary sample. These are simulated inputs. The optional [Velxio check](../tools/check_velxio.py) uses a separate local project. Its split UART, automatic torque enable, estimated current and fixed temperature belong to that specific chip simulation. Keep software thresholds and physical validation results separate.

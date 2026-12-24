@@ -9,6 +9,7 @@ from dataclasses import replace
 from time import monotonic
 from typing import Generic, TypeVar
 
+from equations import CalibrationProfile
 from microban_signals import Signal
 
 from .controller import ControlLoop
@@ -58,6 +59,11 @@ class Actuator(Device[S], Generic[S]):
     @property
     def limits(self) -> ActuatorLimitProfile:
         return self.profile.limit_profile
+
+    @property
+    def calibration(self) -> CalibrationProfile | None:
+        """Explicit simulation profile, or None to inherit the scene defaults."""
+        return self.profile.calibration
 
     @property
     def last_command(self) -> Motion | None:
@@ -150,7 +156,8 @@ class Actuator(Device[S], Generic[S]):
             self.rejected.fire(event)
         raise CommandRejected(reason)
 
-    def _check_target(self, position: float) -> None:
+    def validate_target(self, position: float) -> None:
+        """Check a joint-space command without issuing it. Preserve rejection events."""
         self._ensure_open()
         try:
             finite(position)
@@ -165,7 +172,7 @@ class Actuator(Device[S], Generic[S]):
 
     def step_control(self, loop: ControlLoop, goal_deg: float, dt_s: float) -> float:
         """One feedback step using a caller-owned loop. Validate both input and output."""
-        self._check_target(goal_deg)
+        self.validate_target(goal_deg)
         positive(dt_s)
         observed = self.poll() if self._stage is None else self.latest
         if observed is None:
@@ -208,12 +215,12 @@ class Actuator(Device[S], Generic[S]):
         if self._stage is None:
             self._commit(command)
         else:
-            self._check_target(command.target_deg)
+            self.validate_target(command.target_deg)
             self._stage(command)
 
     def _commit(self, command: Motion) -> None:
         position = command.target_deg
-        self._check_target(position)
+        self.validate_target(position)
         if self.latest is None:
             self.poll()
         self.check_health()

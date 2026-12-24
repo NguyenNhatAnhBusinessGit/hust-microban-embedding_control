@@ -8,25 +8,25 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections import deque
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
 from importlib.resources import files
 from pathlib import Path
 from types import TracebackType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from equations import CalibrationProfile, DriveDynamics, DriveOutput
 from microban_control import C018
-from microban_control.profiles import finite, integer, positive
+from microban_control.profiles import Vec3, finite, integer, positive
 from microban_signals import Signal
 
 if TYPE_CHECKING:
     import mujoco as mj
+    from assemblies import BodyInertia
 
     from .viewer import ViewerWindow
 
 # Frozen V1 candidate and torque-speed assumptions, not measured firmware gains.
-KP_NM_RAD = 16.75821560988684
-KD_NM_S_RAD = 0.131330825597514
 NO_LOAD_RAD_S = 45 * math.pi / 30
 
 
@@ -40,6 +40,10 @@ class DriveSample:
     target_since_s: float | None
     torque_nm: float
     clipped_ms: float
+    command_deg: float | None
+    effective_target_deg: float | None
+    requested_nm: float
+    limit_nm: float | None
 
 
 @dataclass(slots=True)
@@ -50,10 +54,10 @@ class _Drive:
     lo_deg: float
     hi_deg: float
     cap_nm: float
+    dynamics: DriveDynamics
     target: float | None = None
-    delayed: float | None = None
+    output: DriveOutput | None = None
     target_since_s: float | None = None
-    pending: deque[float] = field(default_factory=deque)
     clipped: int = 0
     first_clip_s: float | None = None
 
@@ -137,15 +141,52 @@ class MuJoCoSimulation:
     def now(self) -> float:
         return float(self._data.time)
 
+    def body_inertia(self) -> BodyInertia:
+        """Compute the current pelvis subtree COM and inertia without advancing time."""
+        import numpy as np
+        from assemblies import BodyInertia
+
+        m = self._model
+        root = int(m.body("Pelvis").id)
+        # mj_step ends at the next qpos. Recompute kinematics on a private copy
+        # rather than reading stale transforms or mutating the running solver.
+        pose = self._mj.MjData(m)
+        pose.qpos[:] = self._data.qpos
+        self._mj.mj_kinematics(m, pose)
+        self._mj.mj_comPos(m, pose)
+        com = pose.subtree_com[root]
+        tensor = np.zeros((3, 3))
+        subtree = {root}
+        for i in range(root, m.nbody):
+            if i != root and int(m.body_parentid[i]) not in subtree:
+                continue
+            subtree.add(i)
+            rotation = pose.ximat[i].reshape(3, 3)
+            r = pose.xipos[i] - com
+            tensor += (rotation * m.body_inertia[i]) @ rotation.T
+            tensor += m.body_mass[i] * ((r @ r) * np.eye(3) - np.outer(r, r))
+
+        def vec(row: Any) -> Vec3:
+            return float(row[0]), float(row[1]), float(row[2])
+
+        return BodyInertia(
+            self.now(),
+            float(m.body_subtreemass[root]),
+            vec(com),
+            (vec(tensor[0]), vec(tensor[1]), vec(tensor[2])),
+        )
+
     def _count(self, seconds: float) -> int:
         count = round(seconds / self._dt)
         if not math.isclose(count * self._dt, seconds, rel_tol=0, abs_tol=1e-12):
             raise ValueError("Delay and runtime interval must be whole MuJoCo timesteps")
         return count
 
-    def register_joint(self, joint: str) -> None:
+    def register_joint(self, joint: str, calibration: CalibrationProfile | None = None) -> None:
         """Resolve by name and actual qpos/dof addresses, independent of XML order."""
         if joint in self._drives:
+            if calibration is not None and calibration != self.calibration(joint):
+                raise ValueError(f"Conflicting calibration for {joint}")
             return
         m, mj = self._model, self._mj
         j = int(mj.mj_name2id(m, mj.mjtObj.mjOBJ_JOINT, joint))
@@ -180,7 +221,30 @@ class MuJoCoSimulation:
         lo, hi = (-math.inf, math.inf)
         if m.jnt_limited[j]:
             lo, hi = map(math.degrees, m.jnt_range[j])
-        self._drives[joint] = _Drive(i, int(m.jnt_qposadr[j]), int(m.jnt_dofadr[j]), lo, hi, cap)
+        v = int(m.jnt_dofadr[j])
+        if calibration is None:
+            calibration = CalibrationProfile(
+                delay_ms=self._lag * self._dt * 1000,
+                damping_nm_s_rad=float(m.dof_damping[v]),
+                friction_nm=float(m.dof_frictionloss[v]),
+            )
+        else:
+            # Replace each native coefficient exactly once. MuJoCo solves these
+            # passive forces even with motor torque disabled.
+            m.dof_damping[v] = calibration.damping_nm_s_rad
+            m.dof_frictionloss[v] = calibration.friction_nm
+        self._drives[joint] = _Drive(
+            i, int(m.jnt_qposadr[j]), v, lo, hi, cap, DriveDynamics(calibration, self._dt)
+        )
+
+    def calibration(self, joint: str) -> CalibrationProfile:
+        self.register_joint(joint)
+        return self._drives[joint].dynamics.profile
+
+    def joint_limits_deg(self, joint: str) -> tuple[float, float]:
+        self.register_joint(joint)
+        d = self._drives[joint]
+        return d.lo_deg, d.hi_deg
 
     def position_deg(self, joint: str) -> float:
         self.register_joint(joint)
@@ -199,36 +263,35 @@ class MuJoCoSimulation:
         drive = self._drives[joint]
         if not drive.lo_deg <= angle <= drive.hi_deg:
             raise ValueError(f"{joint} target outside model limits: {angle} degrees")
-        if drive.target is None:
-            drive.pending.extend([self.position_deg(joint)] * self._lag)
         drive.target = angle
 
     def stop(self, joint: str) -> None:
         drive = self._drives[joint]
-        drive.target = drive.delayed = None
+        drive.target = None
+        drive.output = None
         drive.target_since_s = None
-        drive.pending.clear()
+        drive.dynamics.reset()
         self._data.ctrl[drive.actuator] = 0.0
 
     def _integrate(self, drive: _Drive) -> None:
         if drive.target is None:
             return
-        drive.pending.append(drive.target)
-        delayed = drive.pending.popleft()
-        if drive.delayed != delayed:
+        output = drive.dynamics.step(
+            drive.target,
+            float(self._data.qpos[drive.q]),
+            float(self._data.qvel[drive.v]),
+            rated_nm=drive.cap_nm,
+            stall_nm=C018.stall_torque_nm,
+            no_load_rad_s=NO_LOAD_RAD_S,
+        )
+        if drive.output is None or drive.output.delayed_deg != output.delayed_deg:
             drive.target_since_s = self.now()
-            drive.delayed = delayed
-        velocity = float(self._data.qvel[drive.v])
-        error = math.radians(delayed) - float(self._data.qpos[drive.q])
-        request = KP_NM_RAD * error - KD_NM_S_RAD * velocity
-        sign = (request > 0) - (request < 0)
-        factor = max(0.0, 1 - sign * velocity / NO_LOAD_RAD_S)
-        cap = min(drive.cap_nm, C018.stall_torque_nm * factor)
-        if abs(request) > cap:
+        drive.output = output
+        if abs(output.requested_nm) > output.limit_nm:
             drive.clipped += 1
             if drive.first_clip_s is None:
                 drive.first_clip_s = self.now()
-        self._data.ctrl[drive.actuator] = max(-cap, min(cap, request))
+        self._data.ctrl[drive.actuator] = output.applied_nm
 
     def step(self, seconds: float | None = None) -> None:
         """Advance one native step or a whole number of steps. No wall-clock sleep."""
@@ -258,16 +321,26 @@ class MuJoCoSimulation:
                         self.now(),
                         self.position_deg(name),
                         self.speed_deg_s(name),
-                        drive.delayed,
+                        drive.output.delayed_deg if drive.output else None,
                         drive.target_since_s,
                         float(self._data.ctrl[drive.actuator]),
                         (drive.clipped - previous) * self._dt * 1000,
+                        drive.target,
+                        drive.output.effective_deg if drive.output else None,
+                        drive.output.requested_nm if drive.output else 0.0,
+                        drive.output.limit_nm if drive.output else None,
                     )
                 )
         finally:
             self._busy = False
 
     def summary(self) -> dict[str, object]:
+        profiles = [d.dynamics.profile for d in self._drives.values()]
+
+        def common(field: str, fallback: float) -> float | None:
+            values = {float(getattr(p, field)) for p in profiles}
+            return next(iter(values), fallback) if len(values) <= 1 else None
+
         return {
             "source": "simulation",
             "engine": "mujoco",
@@ -279,15 +352,20 @@ class MuJoCoSimulation:
             "meshes": int(self._model.nmesh),
             "xml_sha256": self._sha,
             "timestep_s": self._dt,
-            "delay_ms": self._lag * self._dt * 1000,
-            "kp_nm_rad": KP_NM_RAD,
-            "kd_nm_s_rad": KD_NM_S_RAD,
+            "delay_ms": common("delay_ms", self._lag * self._dt * 1000),
+            "kp_nm_rad": common("kp_nm_rad", CalibrationProfile().kp_nm_rad),
+            "kd_nm_s_rad": common("kd_nm_s_rad", CalibrationProfile().kd_nm_s_rad),
             "no_load_rad_s": NO_LOAD_RAD_S,
             "rated_nm": C018.rated_torque_nm,
             "stall_nm": C018.stall_torque_nm,
             "elapsed_s": self.now(),
             "joints": {
-                k: {"first_clip_s": d.first_clip_s, "clipped_s": d.clipped * self._dt}
+                k: {
+                    "first_clip_s": d.first_clip_s,
+                    "clipped_s": d.clipped * self._dt,
+                    "calibration": asdict(d.dynamics.profile),
+                    "effective_delay_ms": d.dynamics.delay_steps * self._dt * 1000,
+                }
                 for k, d in self._drives.items()
             },
             "electrical_model": None,
@@ -313,7 +391,19 @@ class MuJoCoSimulation:
 
 
 def setup_mujoco(
-    model: str | Path | None = None, *, delay_ms: int = 0, supported_v1: bool = False
+    model: str | Path | None = None,
+    *,
+    delay_ms: int = 0,
+    supported_v1: bool = False,
+    calibrations: Mapping[str, CalibrationProfile] | None = None,
 ) -> MuJoCoSimulation:
     """Load a trusted MJCF or use the packaged bench (full V1 if supported_v1)."""
-    return MuJoCoSimulation(model, delay_ms=delay_ms, supported_v1=supported_v1)
+    sim = MuJoCoSimulation(model, delay_ms=delay_ms, supported_v1=supported_v1)
+    try:
+        if calibrations is not None:
+            for name, profile in calibrations.items():
+                sim.register_joint(name, profile)
+        return sim
+    except BaseException:
+        sim.close()
+        raise

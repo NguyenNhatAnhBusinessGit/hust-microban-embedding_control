@@ -36,9 +36,26 @@ def main() -> None:
         "--viewer", action="store_true", help="Open supported V1 in 3D with live telemetry"
     )
     parser.add_argument("--mujoco", action="store_true", help="Use the optional MuJoCo joint bench")
+    parser.add_argument(
+        "--biped", action="store_true", help="Control all 12 joints on supported V1"
+    )
+    parser.add_argument(
+        "--biped-config", type=Path, help="Load custom biped JSON (implies --biped)"
+    )
     parser.add_argument("--model", type=Path, help="Trusted MJCF override for --mujoco or --viewer")
-    parser.add_argument("--delay-ms", type=int, default=0, help="Simulated MuJoCo command delay")
+    parser.add_argument(
+        "--delay-ms", type=int, help="Override simulated command delay for all joints"
+    )
+    parser.add_argument(
+        "--backlash-deg", type=float, help="Override full reversal width for --biped"
+    )
     args = parser.parse_args()
+    if args.biped_config is not None:
+        args.biped = True
+    if args.biped:
+        args.mujoco = True
+    elif args.backlash_deg is not None:
+        parser.error("--backlash-deg requires --biped")
     if args.viewer:
         try:
             ensure_viewer_python()
@@ -47,25 +64,41 @@ def main() -> None:
         args.mujoco = args.live = True
     if args.seconds is None:
         args.seconds = 30 if args.viewer else 5
-    if not args.mujoco and (args.model is not None or args.delay_ms):
-        parser.error("--model and --delay-ms require --mujoco or --viewer")
+    if not args.mujoco and (args.model is not None or args.delay_ms is not None):
+        parser.error("--model and --delay-ms require --mujoco, --biped or --viewer")
     runtime = RobotRuntime(frequency=100, simulation=True)
     with ExitStack() as stack:
         label = "Workspace control"
         if args.mujoco:
-            from Workspace.Init.mujoco_bench import mujoco_bench
+            from assemblies import BipedConfig
+
+            from Workspace.Init.mujoco_bench import DEFAULT_BIPED, mujoco_bench
 
             try:
+                config = (
+                    BipedConfig.load(args.biped_config or DEFAULT_BIPED) if args.biped else None
+                )
+                if config is not None:
+                    config = config.with_overrides(
+                        delay_ms=args.delay_ms, backlash_deg=args.backlash_deg
+                    )
                 sim = stack.enter_context(
                     mujoco_bench(
-                        runtime, model=args.model, delay_ms=args.delay_ms, supported_v1=args.viewer
+                        runtime,
+                        model=args.model,
+                        delay_ms=0 if config else (args.delay_ms or 0),
+                        supported_v1=args.viewer,
+                        biped=config,
                     )
                 )
             except (ImportError, ValueError, OSError) as exc:
                 parser.error(str(exc))
-            label = f"MuJoCo / {args.delay_ms} ms command delay"
+            label = f"MuJoCo / {args.delay_ms or 0} ms command delay"
+            if args.biped:
+                label = "Supported V1 / 12 simulated drives"
+            elif args.viewer:
+                label = f"Supported V1 / {args.delay_ms or 0} ms command delay"
             if args.viewer:
-                label = f"Supported V1 / {args.delay_ms} ms command delay"
                 window = sim.open_viewer()
 
                 def check_window(dt_s: float) -> None:
