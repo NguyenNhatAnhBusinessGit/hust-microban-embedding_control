@@ -24,6 +24,8 @@ from .events import (
     Source,
 )
 from .graph import Graph, Graphs
+from .hardware import Hardware, ServoLink, ServoRig, connect
+from .port import COMMON_IDS, GateError, MotionPermit, ServoPort
 from .profiles import (
     C018,
     PRACTICE,
@@ -102,4 +104,12 @@ __all__ = [
     "Transport",
     "SerialTransport",
     "SerialStream",
+    "COMMON_IDS",
+    "GateError",
+    "MotionPermit",
+    "ServoPort",
+    "Hardware",
+    "ServoLink",
+    "ServoRig",
+    "connect",
 ]

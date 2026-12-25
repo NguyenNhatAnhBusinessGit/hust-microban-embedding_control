@@ -110,6 +110,43 @@ All public joint angles are in **degrees**. The device driver converts to encode
 
 Give both devices the **same bus** and different IDs. Close a servo before reusing its ID. The starter's `objects.actuator` and `utilities.controls` files forward to the new library from this workspace. Use the canonical imports above in installed code. The old one-argument serial-port placeholder is replaced by explicit bus and configuration arguments.
 
+## Connect a real servo
+
+The same `ServoConfig` works for a simulated and a real servo. The address decides. Without `Hardware` the servo is simulated.
+
+```python
+from microban_control import Hardware, ServoConfig, ServoLink, connect
+
+SERVO = ServoConfig(1, name="bench")
+
+with connect([SERVO]) as rig:                                         # simulated
+    print(rig["bench"].poll())
+
+with connect([SERVO], Hardware(ServoLink("/dev/ttyACM0"))) as rig:    # real, read-only
+    print(rig["bench"].poll())
+```
+
+All servos share one USB cable, so an address is the port plus the servo ID. The ID is written only in `ServoConfig`. Install the serial package once with `python -m pip install -e ".[serial]"`. On Linux the user must be in the `dialout` group.
+
+**Start with the read tool.** It has no option to move a servo. Connect one servo at a time, because new servos usually share ID 1.
+
+```text
+.venv/bin/python tools/read_servo.py --port /dev/ttyACM0 --scan
+.venv/bin/python tools/read_servo.py --port /dev/ttyACM0 --id 1 --seconds 10
+```
+
+[ServoPort](microban_control/port.py) checks every message before it reaches the cable.
+
+| Message | Read-only (default) | With a `MotionPermit` |
+| --- | --- | --- |
+| Ping, read, torque off | Allowed | Allowed |
+| Move to a position | Refused | Only for a named ID, within 5° of a reading at most 0.2 s old |
+| Settings, ID changes, messages to all servos, anything else | Refused | Refused |
+
+A refusal raises `GateError` and is not recorded as a servo fault. Joint limits are checked first. To allow movement, name the servos with `ServoLink(device, motion=MotionPermit(frozenset({1})))`. When that `connect()` block ends, each named servo gets one torque-off attempt, so support a loaded joint before it ends. A lost cable closes the port until you connect again. Moves are never resent.
+
+**Limits** — This was tested with virtual servos on a fake cable. No real servo has been tried yet. The gate is not an emergency stop. If the computer freezes, a servo can keep holding its last position, so keep its power switch within reach. No speed is set, so each step can run at the servo's own speed. The voltage and current warnings are still the simulator's values. Pass `source="bench"` when recording a real servo. `main.py` stays simulation-only.
+
 ## Choose a profile
 
 | Preset | Joint range | Purpose |
@@ -198,4 +235,4 @@ The runtime uses the standard library. For the development checks, install the o
 
 [The driver](microban_control/servo.py) implements the training chip's ping, read, position and torque-off commands. If the team has supplied `Velxio-STS3215/Pi5-Practice.vlx` in a sibling directory next to the checkout, run `.\.venv\Scripts\python.exe -m tools.check_velxio`. [The check](../tools/check_velxio.py) runs the two compiled modules with simulated power, clock and UART. It does not start a hosted trial or verify physical wiring. The separate project contains `chip.c` and its own bench guide.
 
-For an existing simulated serial stream, use `ServoBus(SerialTransport(stream))` with finite read and write timeouts. Use one owner per stream. Current and load are simulated registers. A high load is not a measured shaft torque. The local fake, WASM host and actual hardware are different environments.
+For a real cable, see [Connect a real servo](#connect-a-real-servo). For an existing simulated serial stream, use `ServoBus(SerialTransport(stream))` with finite read and write timeouts. Use one owner per stream. Current and load are simulated registers. A high load is not a measured shaft torque. The local fake, WASM host and actual hardware are different environments.

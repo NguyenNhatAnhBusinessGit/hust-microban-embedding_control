@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [`connect()`](Libraries/README.md#connect-a-real-servo) opens the same servo definitions in simulation or on a real USB adapter. A real port is read-only by default. Movement needs a `MotionPermit` that names each servo, a reading at most 0.2 s old and a step of 5° or less. Tested only on a fake cable so far.
+- `python tools/read_servo.py --port PORT --scan` lists the servos that answer. `--id 1` shows one servo's position, voltage, current and temperature. It cannot move a servo. Real ports need `python -m pip install -e ".[serial]"`.
 - V1 and custom models now load on Windows from a folder with accents or other special letters, such as `Đồ án robot`. Before, MuJoCo stopped with `Error opening file`. The loaded model is identical. No reinstall is needed after pulling.
 
 ## 0.8.0 · 2026-12-24 · Replay and simulated IMU

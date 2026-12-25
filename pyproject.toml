@@ -39,7 +39,7 @@ files = ["CoreService", "Workspace", "Libraries", "main.py", "tests", "tools"]
 cache_dir = ".local/mypy"
 
 [[tool.mypy.overrides]]
-module = "mujoco.*"
+module = ["mujoco.*", "serial.*"]
 ignore_missing_imports = true
 
 [tool.pyright]

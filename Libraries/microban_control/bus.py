@@ -16,6 +16,10 @@ class ServoBus:
         self._ids: set[int] = set()
 
     @property
+    def transport(self) -> Transport:
+        return self._transport
+
+    @property
     def simulated(self) -> bool:
         """True for virtual servos. False means unknown, since a stream cannot tell."""
         return isinstance(self._transport, SimTransport)
