@@ -334,15 +334,45 @@ function showStatus() {
   el("status").textContent = status==="running" ? "Live" : status+(exception?" · "+exception:"");
   el("status").className = exception ? "warn" : "";
 }
+// While a run is live the server sends only what is new. Build a new object each
+// time, because a paused view still shows the old one.
+function merge(old, data) {
+  if (data.window) {
+    if (data.added && old) {
+      const byDevice = {};
+      for (const r of [...old.samples,...data.samples]) (byDevice[r.device] ??= []).push(r);
+      data.samples = Object.values(byDevice).flatMap(rows=>rows.slice(-data.window));
+      const before = Object.fromEntries(old.graphs.map(g=>[g.name,g.series]));
+      for (const g of data.graphs) for (const [key,points] of Object.entries(g.series)) {
+        g.series[key] = [...(before[g.name]?.[key] || []),...points].slice(-data.window);
+      }
+    }
+    for (const [device,stats] of Object.entries(data.summary.motors)) {
+      const rows = data.samples.filter(r=>r.device===device);
+      const errors = rows.map(r=>r.error_deg).filter(Number.isFinite).map(Math.abs).sort((a,b)=>a-b);
+      const n = errors.length, middle = n >> 1;
+      stats.samples = rows.length;
+      stats.rmse_deg = n ? Math.sqrt(errors.reduce((sum,e)=>sum+e*e,0)/n) : null;
+      stats.median_abs_error_deg = n ? (n%2 ? errors[middle] : (errors[middle-1]+errors[middle])/2) : null;
+      stats.peak_abs_error_deg = n ? errors[n-1] : null;
+    }
+  }
+  return data;
+}
+let failures = 0;
 async function refresh() {
   try {
-    const response = await fetch("/data",{cache:"no-store"});
+    const after = latest?.mark ? "?after="+encodeURIComponent(latest.mark) : "";
+    const response = await fetch("/data"+after,{cache:"no-store"});
     if (!response.ok) throw new Error("No data");
-    latest = await response.json();
+    latest = merge(latest,await response.json());
+    failures = 0;
   } catch {
-    el("status").textContent = "Disconnected";
+    // Wi-Fi can drop for a moment, so try again before giving up.
+    el("status").textContent = ++failures < 10 ? "Reconnecting" : "Disconnected";
     el("status").className = "warn";
     el("scope").textContent = "Showing the last received data. Check the terminal for the saved report.";
+    if (failures < 10) setTimeout(refresh,1000);
     return;
   }
   if (latest) {

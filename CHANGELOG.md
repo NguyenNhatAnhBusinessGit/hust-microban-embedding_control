@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `python -m tools.run_on_pi --policy FOLDER` sends a policy to the Pi, times it there with a live page on your PC and [copies the report back](README.md#try-a-policy-on-the-pi).
+- `python -m tools.time_servos --port PORT` measures real servo messages without moving anything. It has only been tested on a fake cable.
+- The live page receives only new readings and reconnects after a short network drop. Watching a policy on a Pi 5 used to make a quarter of the ticks miss their deadline. Now none do.
 - `python -m tools.benchmark` measures whether a computer keeps up the control rate, with or without a policy. See [the guide](README.md#measure-control-timing). Real-time runs also plot the time spent in each part of a tick.
 - `main.py --no-physics` runs all 12 joints without MuJoCo, such as on the Pi.
 - Real-time runs no longer freeze for up to 50 ms on a Pi 5. Python's garbage collector is paused while the ticks run. The event log is also written by a background thread, so a slow SD card does not hold up control.

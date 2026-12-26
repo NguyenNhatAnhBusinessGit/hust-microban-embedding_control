@@ -150,7 +150,7 @@ class WorkspaceGraphTests(unittest.TestCase):
             url = live.url
             self.assertTrue(url.startswith("http://127.0.0.1:"))
             with urlopen(url, timeout=2) as response:
-                self.assertIn(b'fetch("/data"', response.read())
+                self.assertIn(b'fetch("/data', response.read())
             with self.assertRaises(HTTPError) as missing:
                 urlopen(url + "profiles.json", timeout=2)
             self.assertEqual(missing.exception.code, 404)

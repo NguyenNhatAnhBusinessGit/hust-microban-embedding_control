@@ -7,7 +7,7 @@ import json
 from collections import Counter, deque
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from math import sqrt
 from pathlib import Path
@@ -105,6 +105,7 @@ def _json(path: Path, value: object) -> None:
 
 
 _WINDOW = 500
+_MARKS = 64  # Remembered viewer positions. A forgotten one gets the whole window again.
 _COLUMNS = tuple(f.name for f in fields(_Sample))
 
 
@@ -123,6 +124,14 @@ def _resolve_source(motors: list[STS3215], source: Source | None) -> Source:
     return check_source(source)
 
 
+@dataclass(frozen=True, slots=True)
+class _Mark:
+    """How much of the run one viewer already has."""
+
+    rows: int = 0
+    graphs: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
+
+
 class _Recorder:
     def __init__(self, motors: dict[str, STS3215], graphs: Graphs, source: Source) -> None:
         self.motors = motors
@@ -134,6 +143,8 @@ class _Recorder:
         self.previous: dict[str, float] = {}
         self.counts: dict[str, Counter[Kind]] = {name: Counter() for name in motors}
         self.incidents: list[Event] = []
+        self._marks: dict[str, _Mark] = {}
+        self._issued = 0
 
     def record(self, event: Event) -> None:
         data = event.data
@@ -148,21 +159,50 @@ class _Recorder:
             if event.kind in (Kind.FAULT, Kind.RECOVERED, Kind.LIMIT, Kind.REJECTED):
                 self.incidents.append(event)
 
-    def snapshot(
-        self,
-        folder: Path,
-        label: str,
-        status: str = "running",
-        failure: str | None = None,
-        *,
-        live: bool = True,
-    ) -> dict[str, object]:
-        # Only copy references under the lock. Rendering and statistics stay off
-        # the control path while a browser follows the run.
+    def update(self, folder: Path, label: str, after: str | None) -> dict[str, object]:
+        """What a viewer is missing. Without a known mark it gets the recent window.
+
+        The control loop shares this processor, so the browser does the statistics.
+        """
         with self._lock:
-            counts = {name: c.copy() for name, c in self.counts.items()}
-            incidents = self.incidents[-50:] if live else self.incidents
-            rows = [r for recent in self._recent.values() for r in recent] if live else self.rows
+            mark = self._marks.get(after) if after is not None else None
+            total = len(self.rows)
+            if mark is not None and total - mark.rows <= _WINDOW * len(self.motors):
+                rows = self.rows[mark.rows :]
+            else:
+                mark = None
+                rows = [r for recent in self._recent.values() for r in recent]
+            counts = {name: dict(c) for name, c in self.counts.items()}
+            incidents = self.incidents[-50:]
+        graphs, seen = self.graphs.since(mark.graphs if mark is not None else {}, _WINDOW)
+        with self._lock:
+            self._issued += 1
+            token = f"{folder.name}-{self._issued}"
+            self._marks[token] = _Mark(total, seen)
+            while len(self._marks) > _MARKS:
+                del self._marks[next(iter(self._marks))]
+        return {
+            "summary": {
+                "source": self.source,
+                "run": folder.name,
+                "label": label,
+                "status": "running",
+                "exception": None,
+                "motors": {name: {"events": events} for name, events in counts.items()},
+            },
+            "samples": [{key: getattr(row, key) for key in _COLUMNS} for row in rows],
+            "incidents": [asdict(event) for event in incidents],
+            "graphs": graphs,
+            "window": _WINDOW,
+            "mark": token,
+            "added": mark is not None,
+        }
+
+    def snapshot(
+        self, folder: Path, label: str, status: str, failure: str | None
+    ) -> dict[str, object]:
+        """The whole finished run."""
+        rows, counts, incidents = self.rows, self.counts, self.incidents
         summary = {
             "source": self.source,
             "run": folder.name,
@@ -178,8 +218,8 @@ class _Recorder:
             "summary": summary,
             "samples": [{key: getattr(row, key) for key in _COLUMNS} for row in rows],
             "incidents": [asdict(event) for event in incidents],
-            "graphs": self.graphs.snapshot(_WINDOW if live else None),
-            "window": _WINDOW if live else None,
+            "graphs": self.graphs.snapshot(),
+            "window": None,
         }
 
     def finish(self, folder: Path, label: str, failure: str | None) -> dict[str, object]:
@@ -190,7 +230,7 @@ class _Recorder:
                 writer.writerow(asdict(row))
 
         status = "complete" if failure is None else "interrupted"
-        data = self.snapshot(folder, label, status, failure, live=False)
+        data = self.snapshot(folder, label, status, failure)
         _json(folder / "summary.json", data["summary"])
         _json(folder / "graphs.json", data["graphs"])
         with (folder / "report.html").open("x", encoding="utf-8") as out:
@@ -244,7 +284,7 @@ def record_run(
         _json(folder / "profiles.json", settings)
         recorder = _Recorder(motors, graphs if graphs is not None else Graphs(), origin)
         if live is not None:
-            live.watch(lambda: recorder.snapshot(folder, label))
+            live.watch(lambda after: recorder.update(folder, label, after))
         watch = stopwatch if stopwatch is not None else Stopwatch()
 
         def record(event: Event) -> None:

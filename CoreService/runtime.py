@@ -6,6 +6,7 @@ import gc
 import json
 import logging
 import math
+import sys
 import time
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager, nullcontext
@@ -26,20 +27,26 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger(__name__)
 
+THREAD_TURN_S = 0.0005
+
 
 @contextmanager
-def _no_collector_pauses() -> Generator[None]:
-    """Keep Python's garbage collector out of a real-time run.
+def _control_first() -> Generator[None]:
+    """Keep Python's garbage collector and other threads from delaying a real-time run.
 
     A full collection walks every recorded event. That froze the control loop for 47 ms
     on a Pi 5. Ordinary objects are still freed at once. Only reference cycles wait.
+    A busy thread, such as the live page, normally keeps control waiting for 5 ms.
     """
     was_on = gc.isenabled()
+    interval = sys.getswitchinterval()
     gc.collect()
     gc.disable()
+    sys.setswitchinterval(THREAD_TURN_S)
     try:
         yield
     finally:
+        sys.setswitchinterval(interval)
         if was_on:
             gc.enable()
 
@@ -288,7 +295,7 @@ class RobotRuntime:
                     try:
                         for module in self._systems:
                             import_module(module).setup(ctx, self)
-                        with _no_collector_pauses() if self.paced else nullcontext():
+                        with _control_first() if self.paced else nullcontext():
                             self._run_ticks(ctx, round(frames), commits)
                     except BaseException:
                         failed = True

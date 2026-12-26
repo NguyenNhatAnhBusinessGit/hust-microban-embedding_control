@@ -4,7 +4,7 @@ signals. A viewer can copy recent history. The runtime closes subscriptions.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from threading import Lock
 from typing import Protocol, TypeVar
 
@@ -73,6 +73,16 @@ class Graph:
         self._disconnect.append(connection.disconnect)
         return connection
 
+    def since(self, seen: Mapping[str, int], tail: int) -> tuple[dict[str, object], dict[str, int]]:
+        """Points after the counts in seen, at most tail per series, and the new counts."""
+        with self._lock:
+            counts = {name: len(points) for name, points in self._series.items()}
+            series = {
+                name: points[max(seen.get(name, 0), counts[name] - tail) :]
+                for name, points in self._series.items()
+            }
+        return {"name": self.name, "unit": self.unit, "series": series}, counts
+
     def snapshot(self, tail: int | None = None) -> dict[str, object]:
         if tail is not None and (type(tail) is not int or tail <= 0):
             raise ValueError("Choose a positive history length")
@@ -104,6 +114,14 @@ class Graphs:
                 raise ValueError(f"Duplicate graph name: {name}")
             self._graphs[name] = graph
         return graph
+
+    def since(
+        self, seen: Mapping[str, Mapping[str, int]], tail: int
+    ) -> tuple[list[dict[str, object]], dict[str, dict[str, int]]]:
+        with self._lock:
+            graphs = list(self._graphs.values())
+        found = {g.name: g.since(seen.get(g.name, {}), tail) for g in graphs}
+        return [data for data, _ in found.values()], {k: n for k, (_, n) in found.items()}
 
     def snapshot(self, tail: int | None = None) -> list[dict[str, object]]:
         with self._lock:

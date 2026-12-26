@@ -88,9 +88,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", type=Path, help="Policy folder. Leave out for the sine demo")
     parser.add_argument("--seconds", type=float, default=30.0)
-    parser.add_argument(
-        "--live", action="store_true", help="Also serve the live dashboard, which slows a Pi down"
-    )
+    parser.add_argument("--live", action="store_true", help="Also serve the live page")
+    parser.add_argument("--port", type=int, default=0, help="Port of the live page. 0 picks one")
     args = parser.parse_args()
     runtime = RobotRuntime(frequency=100)
     alone = None
@@ -109,7 +108,7 @@ def main() -> None:
     before = temperature_c()
     print(f"Running for {args.seconds:g} s in real time...", flush=True)
     with ExitStack() as stack:
-        live = stack.enter_context(LiveDashboard()) if args.live else None
+        live = stack.enter_context(LiveDashboard(args.port)) if args.live else None
         if live is not None:
             print("Live telemetry", live.url, flush=True)
             live.wait_for_viewer(timeout=10)

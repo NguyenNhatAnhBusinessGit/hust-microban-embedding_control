@@ -96,9 +96,24 @@ On the Pi, use `.venv/bin/python`. At 100 Hz each tick has 10 ms. **Missed** cou
 | log | Hand events to the recording |
 | simulate | Move the virtual servos. A real robot does not have this |
 
-**Do not watch live on the Pi while timing matters.** The page resends the whole recording on every refresh. After 30 s that made a quarter of the ticks miss their deadline. Open the saved report instead. `--live` on the benchmark shows this effect.
+**Watching live costs time.** With `--live` on a Pi 5, no tick missed its deadline, but the slowest took 9 of its 10 ms. Without a viewer it was 3 ms.
 
-**The time messages need on a real servo cable is not included.** Measure that with the adapter connected.
+**The time messages need on a real servo cable is not included.** Measure that with the adapter and at least one servo connected. This only reads and cannot move a servo.
+
+```text
+.venv/bin/python -m tools.time_servos --port /dev/ttyACM0
+```
+
+## Try a policy on the Pi
+
+One command on your PC checks the policy, sends it, runs the timing test on the Pi and copies the report back to `runs/pi-...`.
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.run_on_pi --policy policies/dummy_v1
+```
+
+The live page opens in your browser through SSH, so the Pi opens nothing to the network. The Pi must be on, reachable as `ssh microban` with a key, and on the same commit. Add `--update` to pull the latest code there first. **It uses virtual servos and never moves the robot.**
+
 
 ## Replay a saved run
 
@@ -258,6 +273,7 @@ The runtime reads the devices, checks their health, runs the controllers and sen
 | Change IDs, joint direction or profiles | [Workspace/Init/robot.py](Workspace/Init/robot.py) |
 | Change the 50 Hz control law or goals | [Workspace/Systems/control.py](Workspace/Systems/control.py) |
 | Command hips, knees and ankles on the full V1 | [Workspace/Systems/biped.py](Workspace/Systems/biped.py) |
+| Send a policy to the Pi and time it | [Try a policy on the Pi](#try-a-policy-on-the-pi) |
 | Check that a computer keeps up | [Timing](#measure-control-timing) |
 | Run a policy exported from Isaac Lab | [Policy guide](Libraries/README.md#run-a-policy) |
 | Change latency, friction, damping or backlash | [Calibration guide](Libraries/equations/CALIBRATION.md) |

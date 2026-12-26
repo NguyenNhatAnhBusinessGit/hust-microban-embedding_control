@@ -37,6 +37,18 @@
       "justMyCode": true
     },
     {
+      "name": "embedding_control • Policy in 3D",
+      "osx": { "python": "${workspaceFolder}/.venv/bin/mjpython" },
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "args": ["--policy", "policies/dummy_v1", "--viewer", "--free-pelvis"],
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
       "name": "embedding_control • MuJoCo + live telemetry",
       "osx": { "python": "${workspaceFolder}/.venv/bin/python" },
       "type": "debugpy",
