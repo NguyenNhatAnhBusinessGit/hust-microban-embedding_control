@@ -112,7 +112,7 @@ Give both devices the **same bus** and different IDs. Close a servo before reusi
 
 ## Run a policy
 
-`Policy` runs a network exported from Isaac Lab 3.x with [LEAPP](https://isaac-sim.github.io/IsaacLab/v3.1.0/source/policy_deployment/05_leapp/exporting_policies_with_leapp.html). Install the extra with `python -m pip install -e ".[policy]"`. It does not need PyTorch.
+`Policy` runs a network exported from Isaac Lab 3.x with [LEAPP](https://isaac-sim.github.io/IsaacLab/v3.1.0/source/policy_deployment/05_leapp/exporting_policies_with_leapp.html). Install the extra with `python -m pip install -e ".[policy]"`. It does not need PyTorch. **Before training, read [what the export must look like](microban_policy/ISAAC_LAB.md).**
 
 ```python
 from microban_policy import Policy

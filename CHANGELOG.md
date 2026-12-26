@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [Requirements for an Isaac Lab export](Libraries/microban_policy/ISAAC_LAB.md): joints, observations, action and rate.
 - `python -m tools.one_servo` is the [smallest policy example](Libraries/README.md#run-a-policy), with one simulated servo.
 - `python -m tools.run_on_pi --policy FOLDER` sends a policy to the Pi, times it there with a live page on your PC and [copies the report back](README.md#try-a-policy-on-the-pi).
 - `python -m tools.time_servos --port PORT` measures real servo messages without moving anything. It has only been tested on a fake cable.

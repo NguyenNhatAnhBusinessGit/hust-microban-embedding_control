@@ -275,6 +275,7 @@ The runtime reads the devices, checks their health, runs the controllers and sen
 | Command hips, knees and ankles on the full V1 | [Workspace/Systems/biped.py](Workspace/Systems/biped.py) |
 | Send a policy to the Pi and time it | [Try a policy on the Pi](#try-a-policy-on-the-pi) |
 | Check that a computer keeps up | [Timing](#measure-control-timing) |
+| Train a policy that fits this robot | [Isaac Lab requirements](Libraries/microban_policy/ISAAC_LAB.md) |
 | Run a policy exported from Isaac Lab | [Policy guide](Libraries/README.md#run-a-policy) |
 | Change latency, friction, damping or backlash | [Calibration guide](Libraries/equations/CALIBRATION.md) |
 | Compare a saved run with MuJoCo | [Replay a saved run](#replay-a-saved-run) |
