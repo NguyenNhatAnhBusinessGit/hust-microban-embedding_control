@@ -88,7 +88,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", type=Path, help="Policy folder. Leave out for the sine demo")
     parser.add_argument("--seconds", type=float, default=30.0)
-    parser.add_argument("--live", action="store_true", help="Also serve the live dashboard, which slows a Pi down")
+    parser.add_argument(
+        "--live", action="store_true", help="Also serve the live dashboard, which slows a Pi down"
+    )
     args = parser.parse_args()
     runtime = RobotRuntime(frequency=100)
     alone = None
