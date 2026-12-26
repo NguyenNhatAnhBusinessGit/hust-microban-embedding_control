@@ -96,6 +96,8 @@ On the Pi, use `.venv/bin/python`. At 100 Hz each tick has 10 ms. **Missed** cou
 | log | Hand events to the recording |
 | simulate | Move the virtual servos. A real robot does not have this |
 
+**Do not watch live on the Pi while timing matters.** The page resends the whole recording on every refresh. After 30 s that made a quarter of the ticks miss their deadline. Open the saved report instead. `--live` on the benchmark shows this effect.
+
 **The time messages need on a real servo cable is not included.** Measure that with the adapter connected.
 
 ## Replay a saved run
