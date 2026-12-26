@@ -18,11 +18,8 @@ from microban_sim import DriveSample, MuJoCoSimulation, MuJoCoTransport, setup_m
 
 from CoreService import RobotContext, RobotRuntime
 
+from .biped import DEFAULT_BIPED as DEFAULT_BIPED
 from .robot import build
-
-DEFAULT_BIPED = (
-    Path(__file__).resolve().parents[1] / "Dictionaires" / "default_bipedal_configurations.json"
-)
 
 
 def _build_biped(sim: MuJoCoSimulation, config: BipedConfig) -> RobotContext:

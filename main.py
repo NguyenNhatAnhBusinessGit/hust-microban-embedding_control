@@ -8,6 +8,7 @@ import webbrowser
 from contextlib import ExitStack
 from pathlib import Path
 
+from assemblies import BipedConfig
 from microban_control import LiveDashboard
 
 from CoreService import RobotRuntime
@@ -40,6 +41,11 @@ def main() -> None:
         "--biped", action="store_true", help="Control all 12 joints on supported V1"
     )
     parser.add_argument(
+        "--no-physics",
+        action="store_true",
+        help="Run the 12 joints without MuJoCo, such as on the Pi (implies --biped)",
+    )
+    parser.add_argument(
         "--biped-config", type=Path, help="Load custom biped JSON (implies --biped)"
     )
     parser.add_argument(
@@ -60,7 +66,13 @@ def main() -> None:
     args = parser.parse_args()
     if args.biped_config is not None or args.free_pelvis or args.policy is not None:
         args.biped = True
-    if args.biped:
+    if args.no_physics and (args.viewer or args.mujoco or args.free_pelvis or args.model):
+        parser.error("--no-physics has no MuJoCo model to show or stand up")
+    if args.no_physics and (args.delay_ms is not None or args.backlash_deg is not None):
+        parser.error("--delay-ms and --backlash-deg need MuJoCo")
+    if args.no_physics:
+        args.biped = True
+    elif args.biped:
         args.mujoco = True
     elif args.backlash_deg is not None:
         parser.error("--backlash-deg requires --biped")
@@ -85,8 +97,6 @@ def main() -> None:
     with ExitStack() as stack:
         label = "Workspace control"
         if args.mujoco:
-            from assemblies import BipedConfig
-
             from Workspace.Init.mujoco_bench import DEFAULT_BIPED, mujoco_bench
 
             try:
@@ -126,6 +136,18 @@ def main() -> None:
 
                 runtime.connect_stepped(check_window)
             print(label, "| offline simulation | electrical readings are placeholders")
+        elif args.no_physics:
+            from Workspace.Init.biped import DEFAULT_BIPED, build_biped
+
+            try:
+                config = BipedConfig.load(args.biped_config or DEFAULT_BIPED)
+            except (ValueError, OSError) as exc:
+                parser.error(str(exc))
+            runtime.load_init(lambda: build_biped(config))
+            label = "12 virtual servos without physics"
+            if runtime.policy is not None:
+                label += f" / policy {runtime.policy.spec.name}"
+            print(label)
         else:
             runtime.load_init("Workspace.Init")
         runtime.load_systems("Workspace.Systems")

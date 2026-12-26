@@ -47,7 +47,7 @@ from .runreader import RecordedRun, load_run
 from .sensors import IMU, Encoder
 from .servo import STS3215
 from .simulation import SimTransport, VirtualServo
-from .telemetry import EventLog, JointTrace
+from .telemetry import EventLog, JointTrace, Stopwatch
 from .transport import SerialStream, SerialTransport, Transport
 
 __all__ = [
@@ -92,6 +92,7 @@ __all__ = [
     "IMU",
     "STS3215",
     "SimTransport",
+    "Stopwatch",
     "VirtualServo",
     "record_run",
     "RecordedRun",

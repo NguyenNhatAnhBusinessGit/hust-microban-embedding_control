@@ -2,22 +2,24 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import math
 import time
-from collections.abc import Callable
-from contextlib import ExitStack
+from collections.abc import Callable, Generator
+from contextlib import ExitStack, contextmanager, nullcontext
 from importlib import import_module
 from pathlib import Path
 from pkgutil import iter_modules
 from typing import TYPE_CHECKING
 
-from microban_control import Graphs, LiveDashboard, Motion, record_run
+from microban_control import Graphs, LiveDashboard, Motion, Stopwatch, record_run
 from microban_signals import Signal
 
 from .context import RobotContext
 from .scheduler import Phase, Scheduler, Step, StepConnection
+from .timing import TickTiming
 
 if TYPE_CHECKING:
     from microban_policy import Policy, PolicyController
@@ -25,10 +27,34 @@ if TYPE_CHECKING:
 _log = logging.getLogger(__name__)
 
 
+@contextmanager
+def _no_collector_pauses() -> Generator[None]:
+    """Keep Python's garbage collector out of a real-time run.
+
+    A full collection walks every recorded event. That froze the control loop for 47 ms
+    on a Pi 5. Ordinary objects are still freed at once. Only reference cycles wait.
+    """
+    was_on = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_on:
+            gc.enable()
+
+
 class RobotRuntime:
     """Create one runtime per run. Register systems before start()."""
 
-    def __init__(self, frequency: int = 100, *, simulation: bool = True) -> None:
+    def __init__(
+        self,
+        frequency: int = 100,
+        *,
+        simulation: bool = True,
+        clock: Callable[[], float] = time.perf_counter,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         if not simulation:
             raise ValueError("Only offline simulation is available")
         self._scheduler = Scheduler(frequency)
@@ -38,12 +64,17 @@ class RobotRuntime:
         self._accepting = False
         self._pending: dict[str, Motion] = {}
         self._stop_reason: str | None = None
+        self._clock = clock
+        self._sleep = sleep
+        self._recording = Stopwatch(clock)
+        self.paced = False
         self.policy: Policy | None = None
         self.tick = 0
         self.folder: Path | None = None
         self.graphs = Graphs()
         self.on_ready = Signal[RobotContext]()
         self.stepped = Signal[float]()
+        self.timed = Signal[TickTiming]()
         self.on_shutdown = Signal[RobotContext]()
 
     @property
@@ -121,24 +152,51 @@ class RobotRuntime:
             raise RuntimeError(f"Two commands for {command.device} in one tick")
         self._pending[command.device] = command
 
+    def _mark(self) -> tuple[float, float]:
+        """Now, and how much of the past was spent recording events."""
+        return self._clock(), self._recording.spent_s
+
+    def _timing(
+        self, time_s: float, marks: list[tuple[float, float]], due: float, dt: float
+    ) -> TickTiming:
+        pairs = list(zip(marks, marks[1:], strict=False))
+        read, control, write, observe, simulate = (
+            1000 * ((b[0] - a[0]) - (b[1] - a[1])) for a, b in pairs
+        )
+        began, end = marks[0][0], marks[-1][0]
+        return TickTiming(
+            time_s=time_s,
+            began_s=began,
+            read_ms=read,
+            control_ms=control,
+            write_ms=write,
+            observe_ms=observe,
+            log_ms=1000 * (marks[-1][1] - marks[0][1]),
+            simulate_ms=simulate,
+            # Without pacing there is no schedule to be late for.
+            late_ms=1000 * max(0.0, began - due) if self.paced else 0.0,
+            missed=self.paced and end > due + dt,
+        )
+
     def _run_ticks(
         self,
         ctx: RobotContext,
         ticks: int,
         commits: dict[str, Callable[[Motion], None]],
-        *,
-        paced: bool,
     ) -> None:
         dt = 1 / self.frequency
-        start = time.monotonic()
+        start = self._clock()
         for index in range(ticks):
             self.tick = index
             if self._stopping():
                 return
+            time_s = ctx.sim.now()
+            marks = [self._mark()]
             ctx.read()
             ctx.check_health()
             if index == 0 and not self._stopping():
                 self.on_ready.fire(ctx)
+            marks.append(self._mark())
             self._scheduler.dispatch(Phase.SAFETY, index, self._stopping)
             self._pending.clear()
             self._accepting = True
@@ -147,6 +205,7 @@ class RobotRuntime:
             finally:
                 self._accepting = False
 
+            marks.append(self._mark())
             # No target is sent until every controller has produced a valid command.
             ctx.check_health()
             for motor in ctx.motors:
@@ -154,17 +213,22 @@ class RobotRuntime:
                     return
                 if motor.name in self._pending:
                     commits[motor.name](self._pending[motor.name])
+            marks.append(self._mark())
             self._scheduler.dispatch(Phase.OBSERVE, index, self._stopping)
             if not self._stopping():
                 self.stepped.fire(dt)
             if self._stopping():
                 return
+            marks.append(self._mark())
             ctx.sim.advance(dt)
-            if paced:
-                # Match wall time for viewing without changing the simulated dt.
-                remaining = start + (index + 1) * dt - time.monotonic()
+            marks.append(self._mark())
+            due = start + index * dt
+            self.timed.fire(self._timing(time_s, marks, due, dt))
+            if self.paced:
+                # Match wall time without changing the simulated dt.
+                remaining = due + dt - self._clock()
                 if remaining > 0:
-                    time.sleep(remaining)
+                    self._sleep(remaining)
         self.tick = ticks
         ctx.read()
         ctx.check_health()
@@ -191,13 +255,16 @@ class RobotRuntime:
         root: Path = Path("runs"),
         label: str = "Workspace control",
         live: LiveDashboard | None = None,
+        paced: bool | None = None,
     ) -> Path:
+        """Run in real time when paced, which a live view always does. Otherwise run flat out."""
         if self._started or self._factory is None:
             raise RuntimeError("Call load_init once and start a fresh runtime")
         frames = seconds * self.frequency
         if not math.isfinite(frames) or round(frames) < 1 or abs(frames - round(frames)) > 1e-8:
             raise ValueError("Choose a positive whole number of master ticks")
         self._started = True
+        self.paced = live is not None if paced is None else paced
         ctx: RobotContext | None = None
         try:
             ctx = self._factory()
@@ -206,6 +273,7 @@ class RobotRuntime:
                 *ctx.devices,
                 graphs=self.graphs,
                 live=live,
+                stopwatch=self._recording,
                 root=root,
                 label=label,
                 step_s=1 / self.frequency,
@@ -220,7 +288,8 @@ class RobotRuntime:
                     try:
                         for module in self._systems:
                             import_module(module).setup(ctx, self)
-                        self._run_ticks(ctx, round(frames), commits, paced=live is not None)
+                        with _no_collector_pauses() if self.paced else nullcontext():
+                            self._run_ticks(ctx, round(frames), commits)
                     except BaseException:
                         failed = True
                         raise
@@ -253,4 +322,5 @@ class RobotRuntime:
             self._scheduler.close()
             self.on_ready.destroy()
             self.stepped.destroy()
+            self.timed.destroy()
             self.on_shutdown.destroy()

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `python -m tools.benchmark` measures whether a computer keeps up the control rate, with or without a policy. See [the guide](README.md#measure-control-timing). Real-time runs also plot the time spent in each part of a tick.
+- `main.py --no-physics` runs all 12 joints without MuJoCo, such as on the Pi.
+- Real-time runs no longer freeze for up to 50 ms on a Pi 5. Python's garbage collector is paused while the ticks run. The event log is also written by a background thread, so a slow SD card does not hold up control.
 - `main.py --policy policies/dummy_v1` drives all 12 joints with a [policy exported by Isaac Lab 3.x](Libraries/README.md#run-a-policy). It needs `python -m pip install -e ".[policy]"` once after pulling. The bundled dummy holds a pose and cannot balance. No real Isaac Lab export has been tried yet.
 - `track_position()` follows a stream of targets without the arrival deadline of `move_to_position()`. While it is in use a joint may be measured up to 3° past its limit before that counts as a fault. Targets still never pass the limit.
 - [`connect()`](Libraries/README.md#connect-a-real-servo) opens the same servo definitions in simulation or on a real USB adapter. A real port is read-only by default. Movement needs a `MotionPermit` that names each servo, a reading at most 0.2 s old and a step of 5° or less. Tested only on a fake cable so far.

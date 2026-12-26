@@ -14,10 +14,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from assemblies import BipedalRigidBody, BipedConfig
+from assemblies import BipedConfig
 from microban_control import (
-    IMU,
-    Encoder,
     Graphs,
     ServoBus,
     ServoConfig,
@@ -35,30 +33,13 @@ from tools.make_dummy_policy import (
     dummy_model,
     write_dummy,
 )
+from Workspace.Init.biped import build_biped
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "Workspace" / "Dictionaires" / "default_bipedal_configurations.json"
 HAS_POLICY = all(find_spec(name) for name in ("onnxruntime", "yaml", "safetensors", "numpy"))
 NEEDS = "Install the policy extra"
 LEVEL = PolicyInput(default_pose(), dict.fromkeys(POLICY_JOINTS, 0.0), (0, 0, 0, 1), (0, 0, 0))
-
-
-def build_biped() -> RobotContext:
-    """The 12 joints without physics, as a Pi without MuJoCo would run them."""
-    config = BipedConfig.load(CONFIG)
-    sim = SimTransport(tuple(c.servo_id for c in config.servos))
-    bus = ServoBus(sim)
-    body = BipedalRigidBody(config, bus, clock=sim.now)
-    knee = body.right.knee.pitch
-    return RobotContext(
-        sim,
-        bus,
-        knee,
-        body.left.ankle.roll,
-        Encoder("knee-encoder", knee.config.encoder, clock=sim.now),
-        IMU("pelvis-imu", clock=sim.now),
-        body=body,
-    )
 
 
 def _same(ctx: RobotContext) -> RobotContext:

@@ -1,8 +1,11 @@
 """Register plots once per run. The runtime closes graphs and device listeners."""
 
+from operator import attrgetter
+
 from microban_control import ServoState
 
 from CoreService import RobotContext, RobotRuntime
+from CoreService.timing import PARTS
 
 
 def setup(ctx: RobotContext, runtime: RobotRuntime) -> None:
@@ -26,6 +29,15 @@ def setup(ctx: RobotContext, runtime: RobotRuntime) -> None:
         motor.faulted.connect(print)
         motor.recovered.connect(print)
         motor.rejected.connect(print)
+
+    if runtime.paced:
+        # Real milliseconds. A tick has 1000 / frequency of them before the next is due.
+        tick = runtime.graphs.create_graph("Tick time (real)", unit="ms")
+        tick.plot(runtime.timed, lambda t: t.work_ms, series="whole tick")
+        for part in PARTS:
+            tick.plot(runtime.timed, attrgetter(f"{part}_ms"), series=part)
+        late = runtime.graphs.create_graph("Tick started late by (real)", unit="ms")
+        late.plot(runtime.timed, lambda t: t.late_ms)
 
     def display(dt_s: float) -> None:
         positions = [

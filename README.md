@@ -77,6 +77,27 @@ Edit the motion in [biped.py](Workspace/Systems/biped.py) and the per-joint valu
 
 Add `--free-pelvis` to let V1 stand on the floor. To use another policy, change the folder. See the [policy guide](Libraries/README.md#run-a-policy) for the files it needs and what is refused.
 
+## Measure control timing
+
+This runs the 12 joints in real time on virtual servos and reports how long each part of a tick takes. It works without MuJoCo, so it also runs on the Pi. It never opens a port.
+
+```powershell
+.\.venv\Scripts\python.exe -m tools.benchmark --policy policies/dummy_v1 --seconds 30
+```
+
+On the Pi, use `.venv/bin/python`. At 100 Hz each tick has 10 ms. **Missed** counts the ticks still working when the next was due. The numbers are saved as `benchmark.json` beside the report, which plots every tick.
+
+| Part | What it covers |
+| --- | --- |
+| read | Ask every servo for its state and check for faults |
+| control | Safety callbacks and the controller, including the policy |
+| write | Send the targets |
+| observe | Graphs and displays |
+| log | Hand events to the recording |
+| simulate | Move the virtual servos. A real robot does not have this |
+
+**The time messages need on a real servo cable is not included.** Measure that with the adapter connected.
+
 ## Replay a saved run
 
 Replay sends a run's saved commands to MuJoCo again and measures how far the simulated joints and body rotation are from the log. First record V1 standing on the floor. `--free-pelvis` drives all 12 joints and records a simulated IMU.
@@ -235,6 +256,7 @@ The runtime reads the devices, checks their health, runs the controllers and sen
 | Change IDs, joint direction or profiles | [Workspace/Init/robot.py](Workspace/Init/robot.py) |
 | Change the 50 Hz control law or goals | [Workspace/Systems/control.py](Workspace/Systems/control.py) |
 | Command hips, knees and ankles on the full V1 | [Workspace/Systems/biped.py](Workspace/Systems/biped.py) |
+| Check that a computer keeps up | [Timing](#measure-control-timing) |
 | Run a policy exported from Isaac Lab | [Policy guide](Libraries/README.md#run-a-policy) |
 | Change latency, friction, damping or backlash | [Calibration guide](Libraries/equations/CALIBRATION.md) |
 | Compare a saved run with MuJoCo | [Replay a saved run](#replay-a-saved-run) |

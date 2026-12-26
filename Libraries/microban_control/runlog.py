@@ -21,7 +21,7 @@ from .graph import Graphs
 from .profiles import positive
 from .sensors import IMU, Encoder
 from .servo import STS3215
-from .telemetry import EventLog
+from .telemetry import EventLog, Stopwatch
 
 _Device = STS3215 | Encoder | IMU
 
@@ -208,12 +208,13 @@ def record_run(
     graphs: Graphs | None = None,
     live: LiveDashboard | None = None,
     source: Source | None = None,
+    stopwatch: Stopwatch | None = None,
 ) -> Generator[Path, None, None]:
     """Capture a finite run. Optionally serve a rolling view on loopback.
 
     Virtual servos are labelled "simulation". Any other connection needs an explicit
     source. Use distinct device names and one shared clock. Own the scheduling
-    and shutdown in your loop. Exiting this context never moves or closes a motor.
+    and shutdown in your loop. Pass a stopwatch to learn how long recording took. Exiting this context never moves or closes a motor.
     """
     if step_s is not None:
         positive(step_s)
@@ -244,10 +245,16 @@ def record_run(
         recorder = _Recorder(motors, graphs if graphs is not None else Graphs(), origin)
         if live is not None:
             live.watch(lambda: recorder.snapshot(folder, label))
-        group.events.connect(recorder.record)
+        watch = stopwatch if stopwatch is not None else Stopwatch()
+
+        def record(event: Event) -> None:
+            with watch:
+                recorder.record(event)
+
+        group.events.connect(record)
         failure = None
         try:
-            with EventLog(folder / "events.jsonl", group):
+            with EventLog(folder / "events.jsonl", group, stopwatch=watch):
                 yield folder
         except BaseException as exc:
             failure = type(exc).__name__

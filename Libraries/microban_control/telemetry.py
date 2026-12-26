@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
+from queue import SimpleQueue
+from threading import Thread
+from time import perf_counter
 from types import TracebackType
 from typing import TextIO
 
@@ -13,29 +18,71 @@ from microban_signals import Connection
 from .device import EventSource
 from .events import Event, Fault, Kind, ServoState, Source, check_source
 
+_log = logging.getLogger(__name__)
+
+
+class Stopwatch:
+    """Total real time spent inside measured blocks. One thread only."""
+
+    def __init__(self, clock: Callable[[], float] = perf_counter) -> None:
+        self.spent_s = 0.0
+        self._clock = clock
+        self._start = 0.0
+
+    def __enter__(self) -> None:
+        self._start = self._clock()
+
+    def __exit__(self, *error: object) -> None:
+        self.spent_s += self._clock() - self._start
+
 
 class EventLog:
-    """Write each event once. Use a new path for every run. For offline workloads."""
+    """Write each event once. Use a new path for every run.
 
-    def __init__(self, path: Path, source: EventSource) -> None:
+    A thread does the writing, because an SD card can block for tens of milliseconds.
+    close() waits until every event is saved and raises the first write error. If the
+    whole process is killed, events still in the queue are lost.
+    """
+
+    def __init__(
+        self, path: Path, source: EventSource, *, stopwatch: Stopwatch | None = None
+    ) -> None:
         if source.events.destroyed:
             raise ValueError("Cannot log a closed event source")
         self.path = path
         self.error: OSError | None = None
+        self._watch = stopwatch if stopwatch is not None else Stopwatch()
         self._file: TextIO = path.open("x", encoding="utf-8")
-        self._conn: Connection[Event] = source.events.connect(self._write)
+        self._queue: SimpleQueue[Event | None] = SimpleQueue()
+        self._thread = Thread(target=self._save, name="event-log", daemon=True)
+        self._thread.start()
+        self._conn: Connection[Event] = source.events.connect(self._add)
 
-    def _write(self, event: Event) -> None:
-        try:
-            self._file.write(json.dumps(asdict(event), allow_nan=False) + "\n")
-            self._file.flush()
-        except OSError as exc:
-            self.error = exc
+    def _add(self, event: Event) -> None:
+        if self.error is not None:
             self._conn.disconnect()
-            raise
+            return
+        with self._watch:
+            self._queue.put(event)
+
+    def _save(self) -> None:
+        while (event := self._queue.get()) is not None:
+            if self.error is not None:
+                continue  # Keep emptying the queue so close() can finish.
+            try:
+                self._file.write(json.dumps(asdict(event), allow_nan=False) + "\n")
+                self._file.flush()
+            except OSError as exc:
+                _log.exception("Event log stopped")
+                self.error = exc
+            except Exception:
+                _log.exception("Event could not be saved")  # Only this one is lost.
 
     def close(self) -> None:
         self._conn.disconnect()
+        if self._thread.is_alive():
+            self._queue.put(None)
+            self._thread.join()
         self._file.close()
         if self.error is not None:
             raise self.error
