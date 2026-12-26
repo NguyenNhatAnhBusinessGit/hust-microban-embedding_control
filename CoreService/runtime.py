@@ -11,12 +11,16 @@ from contextlib import ExitStack
 from importlib import import_module
 from pathlib import Path
 from pkgutil import iter_modules
+from typing import TYPE_CHECKING
 
 from microban_control import Graphs, LiveDashboard, Motion, record_run
 from microban_signals import Signal
 
 from .context import RobotContext
 from .scheduler import Phase, Scheduler, Step, StepConnection
+
+if TYPE_CHECKING:
+    from microban_policy import Policy, PolicyController
 
 _log = logging.getLogger(__name__)
 
@@ -34,6 +38,7 @@ class RobotRuntime:
         self._accepting = False
         self._pending: dict[str, Motion] = {}
         self._stop_reason: str | None = None
+        self.policy: Policy | None = None
         self.tick = 0
         self.folder: Path | None = None
         self.graphs = Graphs()
@@ -75,6 +80,23 @@ class RobotRuntime:
         if set(names).intersection(self._systems):
             raise ValueError("System already registered")
         self._systems.extend(names)
+
+    def mount_policy(self, policy: Policy) -> None:
+        """Let one policy command every joint. start() checks it against the robot."""
+        if self._started or self.policy is not None:
+            raise RuntimeError("Mount one policy before start")
+        self.policy = policy
+
+    def _connect_policy(self, ctx: RobotContext) -> PolicyController | None:
+        if self.policy is None:
+            return None
+        from microban_policy import PolicyController
+
+        controller = PolicyController(
+            self.policy, ctx, frequency=self.frequency, graphs=self.graphs
+        )
+        self.connect_control(controller.update, hz=self.policy.spec.rate_hz)
+        return controller
 
     def connect_safety(
         self, fn: Step, *, hz: int | None = None, priority: int = 0
@@ -179,6 +201,7 @@ class RobotRuntime:
         ctx: RobotContext | None = None
         try:
             ctx = self._factory()
+            controller = self._connect_policy(ctx)
             with record_run(
                 *ctx.devices,
                 graphs=self.graphs,
@@ -216,6 +239,8 @@ class RobotRuntime:
                                 "elapsed_s": ctx.sim.now(),
                                 "stop_reason": self.stop_reason,
                             }
+                            if controller is not None:
+                                info["policy"] = controller.summary()
                             with (folder / "runtime.json").open("x", encoding="utf-8") as out:
                                 json.dump(info, out, indent=2)
             return folder

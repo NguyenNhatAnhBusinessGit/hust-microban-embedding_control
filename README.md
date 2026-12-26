@@ -66,6 +66,17 @@ Add `--biped` to command both legs. This example gives every joint 15 ms of comm
 
 Edit the motion in [biped.py](Workspace/Systems/biped.py) and the per-joint values in the [default configuration](Workspace/Dictionaires/default_bipedal_configurations.json). See the [calibration guide](Libraries/equations/CALIBRATION.md) for the equations, units and limits. If Python cannot find `assemblies` after a pull, repeat the install command above once.
 
+## Run an exported policy
+
+`--policy` gives all 12 joints to a policy exported by Isaac Lab 3.x. The folder `policies/dummy_v1` holds a stand-in with a realistic network that only keeps a slightly bent stance. It cannot balance. Install the extra once.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[mujoco,policy]"
+.\.venv\Scripts\python.exe main.py --policy policies/dummy_v1 --viewer
+```
+
+Add `--free-pelvis` to let V1 stand on the floor. To use another policy, change the folder. See the [policy guide](Libraries/README.md#run-a-policy) for the files it needs and what is refused.
+
 ## Replay a saved run
 
 Replay sends a run's saved commands to MuJoCo again and measures how far the simulated joints and body rotation are from the log. First record V1 standing on the floor. `--free-pelvis` drives all 12 joints and records a simulated IMU.
@@ -224,6 +235,7 @@ The runtime reads the devices, checks their health, runs the controllers and sen
 | Change IDs, joint direction or profiles | [Workspace/Init/robot.py](Workspace/Init/robot.py) |
 | Change the 50 Hz control law or goals | [Workspace/Systems/control.py](Workspace/Systems/control.py) |
 | Command hips, knees and ankles on the full V1 | [Workspace/Systems/biped.py](Workspace/Systems/biped.py) |
+| Run a policy exported from Isaac Lab | [Policy guide](Libraries/README.md#run-a-policy) |
 | Change latency, friction, damping or backlash | [Calibration guide](Libraries/equations/CALIBRATION.md) |
 | Compare a saved run with MuJoCo | [Replay a saved run](#replay-a-saved-run) |
 | Display measurements or listen for faults | [Workspace/Systems/telemetry.py](Workspace/Systems/telemetry.py) |

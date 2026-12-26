@@ -12,6 +12,11 @@ def _stationary() -> tuple[Vec3, Vec3]:
     return (0, 0, 9.80665), (0, 0, 0)
 
 
+def _upright() -> tuple[float, float, float, float]:
+    """A placeholder, like _stationary. Good for timing a policy, useless for balance."""
+    return 0.0, 0.0, 0.0, 1.0
+
+
 @dataclass(frozen=True, slots=True)
 class RobotContext:
     sim: SimTransport
@@ -23,6 +28,8 @@ class RobotContext:
     extra_motors: tuple[STS3215, ...] = ()
     body: BipedalRigidBody | None = None
     read_imu: Callable[[], tuple[Vec3, Vec3]] = _stationary
+    # Pelvis to world as x, y, z, w.
+    read_orientation: Callable[[], tuple[float, float, float, float]] = _upright
 
     @property
     def motors(self) -> tuple[STS3215, ...]:

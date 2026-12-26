@@ -4,4 +4,6 @@
 *.command text eol=lf
 *.bat text eol=crlf
 *.stl binary
+*.onnx binary
+*.safetensors binary
 /Libraries/microban_sim/mujoco/v1/Rhoban-LICENSE -text -whitespace

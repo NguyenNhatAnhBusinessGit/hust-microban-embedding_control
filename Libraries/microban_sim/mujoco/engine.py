@@ -233,6 +233,16 @@ class MuJoCoSimulation:
         gx, gy, gz = map(float, velocity[:3])
         return (ax, ay, az), (gx, gy, gz)
 
+    def read_orientation(self) -> tuple[float, float, float, float]:
+        """Exact pelvis attitude at now(), pelvis to world as x, y, z, w. No estimator error."""
+        root = self._model.body("Pelvis")
+        if self._free:
+            base = int(self._model.joint("pelvis_freejoint").qposadr[0])
+            w, x, y, z = map(float, self._data.qpos[base + 3 : base + 7])
+        else:
+            w, x, y, z = map(float, root.quat)
+        return x, y, z, w
+
     def place(
         self,
         pose_deg: Mapping[str, float],

@@ -47,6 +47,9 @@ def main() -> None:
         action="store_true",
         help="Let V1 stand on the floor with a simulated IMU (implies --biped)",
     )
+    parser.add_argument(
+        "--policy", type=Path, help="Drive the 12 joints with an exported policy (implies --biped)"
+    )
     parser.add_argument("--model", type=Path, help="Trusted MJCF override for --mujoco or --viewer")
     parser.add_argument(
         "--delay-ms", type=int, help="Override simulated command delay for all joints"
@@ -55,7 +58,7 @@ def main() -> None:
         "--backlash-deg", type=float, help="Override full reversal width for --biped"
     )
     args = parser.parse_args()
-    if args.biped_config is not None or args.free_pelvis:
+    if args.biped_config is not None or args.free_pelvis or args.policy is not None:
         args.biped = True
     if args.biped:
         args.mujoco = True
@@ -72,6 +75,13 @@ def main() -> None:
     if not args.mujoco and (args.model is not None or args.delay_ms is not None):
         parser.error("--model and --delay-ms require --mujoco, --biped or --viewer")
     runtime = RobotRuntime(frequency=100, simulation=True)
+    if args.policy is not None:
+        from microban_policy import Policy
+
+        try:
+            runtime.mount_policy(Policy.load(args.policy))
+        except (ImportError, ValueError, OSError) as exc:
+            parser.error(str(exc))
     with ExitStack() as stack:
         label = "Workspace control"
         if args.mujoco:
@@ -103,6 +113,8 @@ def main() -> None:
             if args.biped:
                 support = "Free-standing" if args.free_pelvis else "Supported"
                 label = f"{support} V1 / 12 simulated drives"
+                if runtime.policy is not None:
+                    label += f" / policy {runtime.policy.spec.name}"
             elif args.viewer:
                 label = f"Supported V1 / {args.delay_ms or 0} ms command delay"
             if args.viewer:

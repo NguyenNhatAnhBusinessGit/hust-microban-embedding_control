@@ -110,6 +110,35 @@ All public joint angles are in **degrees**. The device driver converts to encode
 
 Give both devices the **same bus** and different IDs. Close a servo before reusing its ID. The starter's `objects.actuator` and `utilities.controls` files forward to the new library from this workspace. Use the canonical imports above in installed code. The old one-argument serial-port placeholder is replaced by explicit bus and configuration arguments.
 
+## Run a policy
+
+`Policy` runs a network exported from Isaac Lab 3.x with [LEAPP](https://isaac-sim.github.io/IsaacLab/v3.1.0/source/policy_deployment/05_leapp/exporting_policies_with_leapp.html). Install the extra with `python -m pip install -e ".[policy]"`. It does not need PyTorch.
+
+```python
+from microban_policy import Policy
+
+policy = Policy.load("policies/dummy_v1")
+print(policy.spec.rate_hz, policy.spec.joints)
+runtime.mount_policy(policy)  # before runtime.start()
+```
+
+| File in the folder | Purpose |
+| --- | --- |
+| one `.yaml` | Written by the export. Lists the inputs, outputs, joint order, rate and checksum |
+| `.onnx` | The network, with its input and output processing |
+| `.safetensors` | Starting values, such as the last action. Only present if the policy has a memory |
+| `start_pose.json` | **You add this one.** The training default angle of each joint in rad. Without it the run starts with every joint at zero and warns |
+
+The robot can supply joint angles and speeds, pelvis orientation, pelvis rotation rate and a walking command. The only accepted action is a joint position target. The controller sends a zero command unless you set `command`.
+
+**Refused before anything moves** — a missing or extra joint, any other input or output, a rate that does not divide the 100 Hz clock, a failed checksum, or a start pose past a limit.
+
+**During a run** — the joints move to the start pose at 30°/s or less, wait 0.5 s, then the policy starts from its initial memory. A target past a limit is held at the limit. The first time for each joint prints a warning, the report plots every case, and `runtime.json` keeps the count and the worst angle. A number that is not finite stops the run.
+
+The servos cannot take the stiffness and damping used in training. If the export includes them and they differ from the [calibration profile](equations/CALIBRATION.md) by more than 10%, the run prints a warning.
+
+MuJoCo supplies the exact pelvis orientation. Without MuJoCo it is a fixed upright value, which is enough for timing and useless for balance. The real robot still needs an IMU driver and a tilt estimate. Make another dummy with `python -m tools.make_dummy_policy policies/NAME`.
+
 ## Connect a real servo
 
 The same `ServoConfig` works for a simulated and a real servo. The address decides. Without `Hardware` the servo is simulated.

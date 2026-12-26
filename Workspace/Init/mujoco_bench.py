@@ -38,6 +38,7 @@ def _build_biped(sim: MuJoCoSimulation, config: BipedConfig) -> RobotContext:
         Encoder("knee-encoder", knee.config.encoder, clock=sim.now),
         IMU("pelvis-imu", clock=sim.now),
         body=body,
+        read_orientation=sim.read_orientation,
     )
 
 

@@ -1,0 +1,231 @@
+models:
+  policy:
+    inputs:
+    - name: joint_pos
+      dtype: float32
+      shape:
+      - 1
+      - 12
+      type: tensor
+      axes:
+      - kind: system
+      - kind: element
+        names:
+        - L_J1_Hip_Yaw
+        - R_J1_Hip_Yaw
+        - L_J2_Hip_Roll
+        - R_J2_Hip_Roll
+        - L_J3_Hip_Pitch
+        - R_J3_Hip_Pitch
+        - L_J4_Knee_Pitch
+        - R_J4_Knee_Pitch
+        - L_J5_Ankle_Pitch
+        - R_J5_Ankle_Pitch
+        - L_J6_Ankle_Roll
+        - R_J6_Ankle_Roll
+      isaaclab_connection: state:robot:joint_pos
+    - name: joint_vel
+      dtype: float32
+      shape:
+      - 1
+      - 12
+      type: tensor
+      axes:
+      - kind: system
+      - kind: element
+        names:
+        - L_J1_Hip_Yaw
+        - R_J1_Hip_Yaw
+        - L_J2_Hip_Roll
+        - R_J2_Hip_Roll
+        - L_J3_Hip_Pitch
+        - R_J3_Hip_Pitch
+        - L_J4_Knee_Pitch
+        - R_J4_Knee_Pitch
+        - L_J5_Ankle_Pitch
+        - R_J5_Ankle_Pitch
+        - L_J6_Ankle_Roll
+        - R_J6_Ankle_Roll
+      isaaclab_connection: state:robot:joint_vel
+    - name: root_quat_w
+      dtype: float32
+      shape:
+      - 1
+      - 4
+      type: tensor
+      axes:
+      - kind: system
+      - kind: element
+        names:
+        - qx
+        - qy
+        - qz
+        - qw
+      isaaclab_connection: state:robot:root_quat_w
+    - name: root_ang_vel_b
+      dtype: float32
+      shape:
+      - 1
+      - 3
+      type: tensor
+      axes:
+      - kind: system
+      - kind: element
+        names:
+        - angular_x
+        - angular_y
+        - angular_z
+      isaaclab_connection: state:robot:root_ang_vel_b
+    - name: base_velocity
+      dtype: float32
+      shape:
+      - 1
+      - 3
+      type: tensor
+      axes:
+      - kind: system
+      - kind: element
+        names:
+        - x
+        - y
+        - angular_z
+      isaaclab_connection: command:base_velocity
+    - name: last_action
+      dtype: float32
+      shape:
+      - 1
+      - 12
+      type: tensor
+      axes:
+      - kind: system
+      - kind: element
+        names:
+        - L_J1_Hip_Yaw
+        - R_J1_Hip_Yaw
+        - L_J2_Hip_Roll
+        - R_J2_Hip_Roll
+        - L_J3_Hip_Pitch
+        - R_J3_Hip_Pitch
+        - L_J4_Knee_Pitch
+        - R_J4_Knee_Pitch
+        - L_J5_Ankle_Pitch
+        - R_J5_Ankle_Pitch
+        - L_J6_Ankle_Roll
+        - R_J6_Ankle_Roll
+    outputs:
+    - name: joint_pos_target
+      dtype: float32
+      shape:
+      - 1
+      - 12
+      type: tensor
+      axes:
+      - kind: system
+      - kind: element
+        names:
+        - L_J1_Hip_Yaw
+        - R_J1_Hip_Yaw
+        - L_J2_Hip_Roll
+        - R_J2_Hip_Roll
+        - L_J3_Hip_Pitch
+        - R_J3_Hip_Pitch
+        - L_J4_Knee_Pitch
+        - R_J4_Knee_Pitch
+        - L_J5_Ankle_Pitch
+        - R_J5_Ankle_Pitch
+        - L_J6_Ankle_Roll
+        - R_J6_Ankle_Roll
+      isaaclab_connection: write:robot:set_joint_position_target_index
+    - name: last_action_out
+      dtype: float32
+      shape:
+      - 1
+      - 12
+      type: tensor
+      axes:
+      - kind: system
+      - kind: element
+        names:
+        - L_J1_Hip_Yaw
+        - R_J1_Hip_Yaw
+        - L_J2_Hip_Roll
+        - R_J2_Hip_Roll
+        - L_J3_Hip_Pitch
+        - R_J3_Hip_Pitch
+        - L_J4_Knee_Pitch
+        - R_J4_Knee_Pitch
+        - L_J5_Ankle_Pitch
+        - R_J5_Ankle_Pitch
+        - L_J6_Ankle_Roll
+        - R_J6_Ankle_Roll
+    - name: kp_gains
+      dtype: float32
+      shape:
+      - 1
+      - 12
+      type: tensor
+      axes:
+      - kind: system
+      - kind: element
+        names:
+        - L_J1_Hip_Yaw
+        - R_J1_Hip_Yaw
+        - L_J2_Hip_Roll
+        - R_J2_Hip_Roll
+        - L_J3_Hip_Pitch
+        - R_J3_Hip_Pitch
+        - L_J4_Knee_Pitch
+        - R_J4_Knee_Pitch
+        - L_J5_Ankle_Pitch
+        - R_J5_Ankle_Pitch
+        - L_J6_Ankle_Roll
+        - R_J6_Ankle_Roll
+      isaaclab_connection: write:robot:write_joint_stiffness_to_sim_index
+    - name: kd_gains
+      dtype: float32
+      shape:
+      - 1
+      - 12
+      type: tensor
+      axes:
+      - kind: system
+      - kind: element
+        names:
+        - L_J1_Hip_Yaw
+        - R_J1_Hip_Yaw
+        - L_J2_Hip_Roll
+        - R_J2_Hip_Roll
+        - L_J3_Hip_Pitch
+        - R_J3_Hip_Pitch
+        - L_J4_Knee_Pitch
+        - R_J4_Knee_Pitch
+        - L_J5_Ankle_Pitch
+        - R_J5_Ankle_Pitch
+        - L_J6_Ankle_Roll
+        - R_J6_Ankle_Roll
+      isaaclab_connection: write:robot:write_joint_damping_to_sim_index
+    parameters:
+      backend: onnx
+      model_path: policy.onnx
+      sha256sum: afa05e9a5db4ea7e9b5fcba6595e88d60b67167798cc0abe05c2eb2f9e577d31
+pipeline:
+  data_flow: {}
+  feedback_flow:
+    policy/last_action_out:
+    - policy/last_action
+  inputs:
+    policy:
+    - joint_pos
+    - joint_vel
+    - root_quat_w
+    - root_ang_vel_b
+    - base_velocity
+  outputs:
+    policy:
+    - joint_pos_target
+    - kp_gains
+    - kd_gains
+  initial_values: initial_values.safetensors
+  configs:
+    frequency: 50.0
+  description: Dummy policy. Holds the default pose and cannot balance.

@@ -121,9 +121,15 @@ class MonitorProfile:
     max_current_a: float | None = None
     max_temperature_c: float | None = None
     max_load_fraction: float | None = None
+    # How far past its limit a joint may be measured while it follows a stream of targets.
+    # Targets themselves never pass the limit. Ordinary moves allow nothing.
+    overtravel_deg: float = 3.0
 
     def __post_init__(self) -> None:
         positive(self.stale_after_s)
+        finite(self.overtravel_deg)
+        if self.overtravel_deg < 0:
+            raise ValueError("Overtravel cannot be negative")
         for limit in (
             self.min_voltage_v,
             self.max_voltage_v,

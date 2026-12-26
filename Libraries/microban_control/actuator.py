@@ -14,7 +14,16 @@ from microban_signals import Signal
 
 from .controller import ControlLoop
 from .device import Clock, Device
-from .events import ActuatorState, ControlCommand, FaultCode, Kind, Motion, Record, Rejection
+from .events import (
+    ActuatorState,
+    ControlCommand,
+    FaultCode,
+    Kind,
+    Motion,
+    Record,
+    Rejection,
+    Setpoint,
+)
 from .profiles import ActuatorLimitProfile, ActuatorProfile, finite, positive
 from .protocol import BusError
 
@@ -94,9 +103,12 @@ class Actuator(Device[S], Generic[S]):
 
     def _inspect(self, state: S) -> None:
         """Subclasses can add conditions from a sample."""
+        # A joint held at its limit swings slightly past it. Stopping would drop the robot.
+        slack = self.monitor.overtravel_deg if isinstance(self._target, Setpoint) else 0.0
+        inside = self.limits.min_deg - slack <= state.position_deg <= self.limits.max_deg + slack
         self._condition(
             FaultCode.OUT_OF_RANGE,
-            not self.limits.contains(state.position_deg),
+            not inside,
             f"Observed position {state.position_deg:g} deg",
         )
 
@@ -197,6 +209,15 @@ class Actuator(Device[S], Generic[S]):
     def move_to_position(self, position: float) -> None:
         self._submit(Motion(self.name, self._now(), position))
 
+    def track_position(self, position: float) -> None:
+        """Follow a stream of targets, such as a policy. Limits still apply.
+
+        A policy uses the target like the end of a spring and may hold it out of reach on
+        purpose. Unlike move_to_position, not arriving is no fault and arriving is no event.
+        The joint may also swing past its limit by the monitor's overtravel_deg.
+        """
+        self._submit(Setpoint(self.name, self._now(), position))
+
     @contextmanager
     def scheduled(
         self, stage: Callable[[Motion], None]
@@ -232,7 +253,10 @@ class Actuator(Device[S], Generic[S]):
     def _acknowledge(self, command: Motion) -> None:
         # Keep the latest goal, even if the controller repeats its output.
         # Only a new setpoint restarts a pending command's watchdog.
-        if self._pending_since is None or command.target_deg != self.target_deg:
+        if isinstance(command, Setpoint):
+            self._pending_since = None
+            self._condition(FaultCode.TARGET_TIMEOUT, False, "Following a stream of targets")
+        elif self._pending_since is None or command.target_deg != self.target_deg:
             self._pending_since = command.time_s
         self._target = command
         self._event(Kind.COMMANDED, command)

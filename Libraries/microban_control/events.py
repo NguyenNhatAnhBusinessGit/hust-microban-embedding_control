@@ -68,6 +68,11 @@ class Motion(Record):
 
 
 @dataclass(frozen=True, slots=True)
+class Setpoint(Motion):
+    """One point of a stream. The joint may lag it or never arrive, so it has no deadline."""
+
+
+@dataclass(frozen=True, slots=True)
 class ControlCommand(Motion):
     """A confirmed outer-loop write, with the observation that produced it."""
 

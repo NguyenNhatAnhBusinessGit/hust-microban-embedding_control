@@ -11,8 +11,8 @@ from CoreService import RobotContext, RobotRuntime
 
 def setup(ctx: RobotContext, runtime: RobotRuntime) -> None:
     body = ctx.body
-    if body is None:
-        return
+    if body is None or runtime.policy is not None:
+        return  # A mounted policy commands all 12 joints instead.
 
     def control(dt_s: float) -> None:
         wave = sin(tau * ctx.sim.now() / 2)
