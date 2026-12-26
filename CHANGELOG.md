@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `python -m tools.one_servo` is the [smallest policy example](Libraries/README.md#run-a-policy), with one simulated servo.
 - `python -m tools.run_on_pi --policy FOLDER` sends a policy to the Pi, times it there with a live page on your PC and [copies the report back](README.md#try-a-policy-on-the-pi).
 - `python -m tools.time_servos --port PORT` measures real servo messages without moving anything. It has only been tested on a fake cable.
 - The live page receives only new readings and reconnects after a short network drop. Watching a policy on a Pi 5 used to make a quarter of the ticks miss their deadline. Now none do.

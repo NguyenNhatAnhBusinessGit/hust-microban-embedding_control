@@ -131,6 +131,8 @@ runtime.mount_policy(policy)  # before runtime.start()
 
 The robot can supply joint angles and speeds, pelvis orientation, pelvis rotation rate and a walking command. The only accepted action is a joint position target. The controller sends a zero command unless you set `command`.
 
+**Smallest example** — [one_servo.py](../tools/one_servo.py) reads one simulated servo, asks the policy and moves the servo. Run it with `python -m tools.one_servo`.
+
 **Refused before anything moves** — a missing or extra joint, any other input or output, a rate that does not divide the 100 Hz clock, a failed checksum, or a start pose past a limit.
 
 **During a run** — the joints move to the start pose at 30°/s or less, wait 0.5 s, then the policy starts from its initial memory. A target past a limit is held at the limit. The first time for each joint prints a warning, the report plots every case, and `runtime.json` keeps the count and the worst angle. A number that is not finite stops the run.

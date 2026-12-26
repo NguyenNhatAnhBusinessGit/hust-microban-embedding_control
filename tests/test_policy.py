@@ -26,6 +26,7 @@ from microban_control.servo import STS3215
 from microban_policy import Policy, PolicyController, PolicyError, PolicyInput
 
 from CoreService import RobotContext, RobotRuntime
+from tools import one_servo
 from tools.make_dummy_policy import (
     ACTION_SCALE,
     POLICY_JOINTS,
@@ -456,6 +457,16 @@ class MountTests(PolicyCase):
         self.assertEqual(len(logs.output), 2)
         self.assertIn("every joint at zero", logs.output[0])
         self.assertIn("for R_J4_Knee_Pitch", logs.output[1])
+
+
+@unittest.skipUnless(HAS_POLICY, NEEDS)
+class ExampleTests(unittest.TestCase):
+    def test_one_servo_reaches_what_the_policy_wants(self) -> None:
+        out = io.StringIO()
+        with redirect_stdout(out):
+            one_servo.main()
+        words = out.getvalue().splitlines()[-1].split()
+        self.assertAlmostEqual(float(words[1]), float(words[-1]), delta=0.09)
 
 
 class TrackingTests(unittest.TestCase):
